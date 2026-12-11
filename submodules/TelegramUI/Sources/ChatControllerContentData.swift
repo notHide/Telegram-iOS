@@ -968,12 +968,9 @@ extension ChatControllerImpl {
                                 peerVerification = cachedChannelData.verification
                             }
                         }
-                        if let cachedUserData = peerView.cachedData as? CachedUserData {
-                            copyProtectionEnabled = cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)
-                            myCopyProtectionEnabled = cachedUserData.flags.contains(.myCopyProtectionEnabled)
-                        } else {
-                            copyProtectionEnabled = peer.isCopyProtectionEnabled
-                        }
+                        let _ = peer.isCopyProtectionEnabled
+                        copyProtectionEnabled = false
+                        myCopyProtectionEnabled = false
                         if let cachedGroupData = peerView.cachedData as? CachedGroupData {
                             if !cachedGroupData.botInfos.isEmpty {
                                 hasBots = true

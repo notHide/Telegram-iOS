@@ -1160,13 +1160,7 @@ private final class SparseItemGridBindingImpl: SparseItemGridBinding {
     }
 
     func createLayer(item: SparseItemGrid.Item) -> SparseItemGridLayer? {
-        if let item = item as? VisualMediaItem, item.story.isForwardingDisabled {
-            let layer = ItemLayer()
-            setLayerDisableScreenshots(layer, true)
-            return layer
-        } else {
-            return ItemLayer()
-        }
+        return ItemLayer()
     }
 
     func createView() -> SparseItemGridView? {

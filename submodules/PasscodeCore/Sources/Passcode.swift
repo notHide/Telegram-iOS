@@ -124,7 +124,16 @@ final class PasscodeKeychain: PasscodeStorage {
             kSecAttrSynchronizable as String: false
         ]
         #if !os(macOS)
-        query[kSecAttrAccessGroup as String] = try account.hasPrefix("biometric.") ? self.environment.privateAccessGroup() : self.environment.sharedAccessGroup()
+        if account.hasPrefix("biometric.") {
+            query[kSecAttrAccessGroup as String] = try self.environment.privateAccessGroup()
+        } else {
+            let sharedGroup = try self.environment.sharedAccessGroup()
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: sharedGroup) != nil {
+                query[kSecAttrAccessGroup as String] = sharedGroup
+            } else {
+                query[kSecAttrAccessGroup as String] = try self.environment.privateAccessGroup()
+            }
+        }
         #endif
         return query
     }

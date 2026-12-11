@@ -21,12 +21,13 @@ public struct ChatMessageEntryAttributes: Equatable {
     public var displayContinueThreadFooter: Bool
     public var pinToTop: Bool
     public var isGiftMessageComposerPreview: Bool
+    public var isBlockedSender: Bool
     /// Set on a message of an album shown alone, before the rest of the album is loaded: the stable id
     /// of the album entry it becomes. The entry keeps that identity, so the album replaces it in place
     /// rather than as a new row (a row held where it was scrolled to would otherwise be lost).
     public var groupStableId: Int64?
     
-    public init(rank: CachedChannelAdminRank?, isContact: Bool, contentTypeHint: ChatMessageEntryContentType, updatingMedia: ChatUpdatingMessageMedia?, isPlaying: Bool, isCentered: Bool, authorStoryStats: EnginePeerStoryStats?, displayContinueThreadFooter: Bool, pinToTop: Bool, isGiftMessageComposerPreview: Bool = false) {
+    public init(rank: CachedChannelAdminRank?, isContact: Bool, contentTypeHint: ChatMessageEntryContentType, updatingMedia: ChatUpdatingMessageMedia?, isPlaying: Bool, isCentered: Bool, authorStoryStats: EnginePeerStoryStats?, displayContinueThreadFooter: Bool, pinToTop: Bool, isGiftMessageComposerPreview: Bool = false, isBlockedSender: Bool = false) {
         self.rank = rank
         self.isContact = isContact
         self.contentTypeHint = contentTypeHint
@@ -37,6 +38,7 @@ public struct ChatMessageEntryAttributes: Equatable {
         self.displayContinueThreadFooter = displayContinueThreadFooter
         self.pinToTop = pinToTop
         self.isGiftMessageComposerPreview = isGiftMessageComposerPreview
+        self.isBlockedSender = isBlockedSender
         self.groupStableId = nil
     }
     
@@ -51,6 +53,7 @@ public struct ChatMessageEntryAttributes: Equatable {
         self.displayContinueThreadFooter = false
         self.pinToTop = false
         self.isGiftMessageComposerPreview = false
+        self.isBlockedSender = false
         self.groupStableId = nil
     }
 }
@@ -75,13 +78,17 @@ public enum ChatHistoryEntry: Identifiable, Comparable {
                 return UInt64(bitPattern: groupStableId) | ((UInt64(2) << 40))
             }
             let type: UInt64
-            switch attributes.contentTypeHint {
-            case .generic:
-                type = 2
-            case .largeEmoji:
-                type = 3
-            case .animatedEmoji:
-                type = 4
+            if attributes.isBlockedSender {
+                type = 8
+            } else {
+                switch attributes.contentTypeHint {
+                case .generic:
+                    type = 2
+                case .largeEmoji:
+                    type = 3
+                case .animatedEmoji:
+                    type = 4
+                }
             }
             return UInt64(message.stableId) | ((type << 40))
         case let .MessageGroupEntry(groupInfo, _, _):

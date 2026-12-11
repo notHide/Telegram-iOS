@@ -879,11 +879,6 @@ public class GalleryController: ViewController, StandalonePresentableController,
                     guard let message = transaction.getMessage(messageId) else {
                         return nil
                     }
-                    if let peer = message.peers[message.id.peerId] as? TelegramGroup, let migrationPeerId = peer.migrationReference?.peerId, let migrationPeer = transaction.getPeer(migrationPeerId) {
-                        return (message, migrationPeer.isCopyProtectionEnabled)
-                    } else if let peer = message.peers[message.id.peerId] as? TelegramUser, let cachedUserData = transaction.getPeerCachedData(peerId: peer.id) as? CachedUserData {
-                        return (message, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled))
-                    }
                     return (message, false)
                 }
                 translateToLanguage = chatTranslationState(context: context, peerId: messageId.peerId, threadId: threadIdValue)

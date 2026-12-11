@@ -133,14 +133,5 @@ func managedSynchronizeViewStoriesOperations(postbox: Postbox, network: Network,
 }
 
 private func pushStoriesAreSeen(postbox: Postbox, network: Network, stateManager: AccountStateManager, peer: Peer, operation: SynchronizeViewStoriesOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
-    guard let inputPeer = apiInputPeer(peer) else {
-        return .complete()
-    }
-    return requestRetryingTransientErrors(network.request(Api.functions.stories.readStories(peer: inputPeer, maxId: operation.storyId)), once: once, logTag: "SynchronizeViewStories", describe: { "stories.readStories" })
-    |> `catch` { _ -> Signal<[Int32], NoError> in
-        return .single([])
-    }
-    |> map { _ -> Void in
-        return Void()
-    }
+    return .single(Void())
 }

@@ -318,6 +318,7 @@ final class AccountTaskManager {
             tasks.add(managedApplyPendingPaidMessageActions(postbox: postbox, network: network, stateManager: stateManager).start())
             tasks.add(managedApplyPendingScheduledMessagesActions(postbox: postbox, network: network, stateManager: stateManager).start())
             tasks.add(managedPendingPeerNotificationSettings(postbox: postbox, network: network).start())
+            tasks.add(managedSynchronizeBlockedPeerIds(postbox: postbox, network: network).start())
             return tasks
         }
         

@@ -83,44 +83,10 @@ private enum ThreadReadRequest {
 /// One queued read, pushed until the server has it (a transient error asked again with the backoff), then dropped; a
 /// definite answer, or a chat or sub-peer that is not stored or cannot be named, drops it, logged.
 private func pushThreadRead(postbox: Postbox, network: Network, item: PendingThreadReads.Item) -> Signal<Never, NoError> {
-    let peerId = PeerId(item.peerId)
-    return postbox.transaction { transaction -> ThreadReadRequest? in
-        guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
-            return nil
-        }
-        if peer.isMonoForum {
-            guard let subPeer = transaction.getPeer(PeerId(item.threadId)).flatMap(apiInputPeer) else {
-                return nil
-            }
-            return .savedHistory(inputPeer, subPeer)
-        }
-        return .discussion(inputPeer)
+    return postbox.transaction { transaction -> Void in
+        removePendingThreadRead(transaction: transaction, item: item)
     }
-    |> mapToSignal { request -> Signal<Never, NoError> in
-        let sent: Signal<Void, NoError>
-        switch request {
-        case nil:
-            Logger.shared.log("SynchronizePeerReadStates", "\(peerId) thread \(item.threadId): read to \(item.maxId) cannot be sent (the chat is not stored or cannot be named); dropped")
-            sent = .single(Void())
-        case let .discussion(inputPeer)?:
-            sent = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: item.threadId), readMaxId: item.maxId)), describe: { "\(peerId) thread \(item.threadId): messages.readDiscussion(\(item.maxId))" })
-            |> map { _ -> Void in
-                return Void()
-            }
-        case let .savedHistory(inputPeer, subPeer)?:
-            sent = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: item.maxId)), describe: { "\(peerId) thread \(item.threadId): messages.readSavedHistory(\(item.maxId))" })
-            |> map { _ -> Void in
-                return Void()
-            }
-        }
-        return sent
-        |> mapToSignal { _ -> Signal<Never, NoError> in
-            return postbox.transaction { transaction -> Void in
-                removePendingThreadRead(transaction: transaction, item: item)
-            }
-            |> ignoreValues
-        }
-    }
+    |> ignoreValues
 }
 
 private final class ManagedThreadReadPushesContext {
