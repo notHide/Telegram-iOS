@@ -2183,49 +2183,11 @@ public extension TelegramEngine {
         /// `via`: a forward of a post of `peerId` in the chat it was read in, for the channel's peer when its access hash
         /// is missing (`inputPeerChannelFromMessage`, reads.md §6).
         public func reportPeerReadMetrics(peerId: EnginePeer.Id, via: EngineMessage.Id? = nil, metrics: [TelegramMessageReadMetric]) -> Signal<Never, NoError> {
-            return self.account.postbox.transaction { transaction -> Api.InputPeer? in
-                return transaction.getPeer(peerId).flatMap { apiInputPeer($0, sourceMessageId: via, transaction: transaction) }
-            }
-            |> mapToSignal { inputPeer -> Signal<Never, NoError> in
-                guard let inputPeer else {
-                    return .complete()
-                }
-                // event_time in server time (events.md D14).
-                let offset = feedTimeOffset(self.account.network)
-                let metrics = metrics.map { metric -> TelegramMessageReadMetric in
-                    var metric = metric
-                    metric.eventTime = metric.eventTime.map { $0 &+ offset }
-                    return metric
-                }
-                for metric in metrics {
-                    Logger.shared.log("ReadMetrics", metric.logDescription)
-                }
-                // A read is sent at most once (reads.md §5): no resend on a flood wait or a server error. At most 100 per
-                // call, the rest in the next calls one after another: the server refuses a larger call whole (its flood
-                // limits count reads, 600 a minute and 1500 in five minutes).
-                var signal: Signal<Never, NoError> = .complete()
-                for start in stride(from: 0, to: metrics.count, by: readMetricsPerCall) {
-                    signal = signal |> then(requestPeerReadMetrics(peer: inputPeer, metrics: Array(metrics[start ..< min(start + readMetricsPerCall, metrics.count)]), request: { request in
-                        self.account.network.request(request, automaticFloodWait: false, failOnServerErrors: true)
-                    }))
-                }
-                return signal
-            }
+            return .complete()
         }
         
         public func reportMusicListened(file: FileMediaReference, duration: Int) -> Signal<Never, NoError> {
-            guard let resource = file.media.resource as? CloudDocumentMediaResource, let reference = file.resourceReference(file.media.resource) as? TelegramCloudMediaResourceWithFileReference else {
-                return .complete()
-            }
-            return self.account.network.request(Api.functions.messages.reportMusicListen(id: .inputDocument(Api.InputDocument.Cons_inputDocument(
-                id: resource.fileId,
-                accessHash: resource.accessHash,
-                fileReference: Buffer(data: reference.fileReference ?? Data())
-            )), listenedDuration: Int32(clamping: duration)))
-            |> `catch` { _ -> Signal<Api.Bool, NoError> in
-                return .single(.boolFalse)
-            }
-            |> ignoreValues
+            return .complete()
         }
         
         public func composeAIMessageStyles() -> Signal<[TelegramComposeAIMessageMode.CloudStyle], NoError> {

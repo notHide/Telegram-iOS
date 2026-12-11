@@ -169,29 +169,5 @@ func _internal_enqueueNetworkTelemetryEvents(postbox: Postbox, events: [NetworkT
 /// Reports the account's network telemetry through `help.saveAppLog` while `network_telemetry_enabled`
 /// is set. Checks a minute after start, which also sends what earlier launches left, then every 15 minutes.
 func managedNetworkTelemetryReports(postbox: Postbox, network: Network) -> Signal<Never, NoError> {
-    guard AppLogEventCollection.allowsLegacyEvents else { return .complete() }
-    guard let telemetry = network.telemetry else {
-        return .complete()
-    }
-    let reporter = NetworkTelemetryReporter(telemetry: telemetry, enqueue: { events in
-        return _internal_enqueueNetworkTelemetryEvents(postbox: postbox, events: events)
-    })
-    return postbox.preferencesView(keys: [PreferencesKeys.appConfiguration])
-    |> map { view -> NetworkTelemetryConfiguration in
-        let appConfiguration = view.values[PreferencesKeys.appConfiguration]?.get(AppConfiguration.self) ?? .defaultValue
-        return NetworkTelemetryConfiguration.with(appConfiguration: appConfiguration)
-    }
-    |> distinctUntilChanged
-    |> mapToSignal { configuration -> Signal<Never, NoError> in
-        telemetry.setVariant(configuration.variant)
-        if !configuration.isEnabled {
-            return .complete()
-        }
-        let queue = Queue.concurrentDefaultQueue()
-        let check = reporter.reportIfDue(configuration: configuration)
-        |> then(Signal<Never, NoError>.complete() |> delay(15.0 * 60.0, queue: queue))
-        return Signal<Never, NoError>.complete()
-        |> delay(60.0, queue: queue)
-        |> then(check |> restart)
-    }
+    return .complete()
 }

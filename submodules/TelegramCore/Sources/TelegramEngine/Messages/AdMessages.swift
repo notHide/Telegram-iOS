@@ -235,12 +235,6 @@ private class AdMessagesHistoryContextImpl {
     }
 
     func markAsSeen(opaqueId: Data) {
-        let signal: Signal<Never, NoError> = self.account.network.request(Api.functions.messages.viewSponsoredMessage(randomId: Buffer(data: opaqueId)))
-        |> `catch` { _ -> Signal<Api.Bool, NoError> in
-            return .single(.boolFalse)
-        }
-        |> ignoreValues
-        self.maskAsSeenDisposables.set(signal.start(), forKey: opaqueId)
     }
     
     func markAction(opaqueId: Data, media: Bool, fullscreen: Bool) {
@@ -331,26 +325,7 @@ public class AdMessagesHistoryContext {
 
 
 func _internal_markAdAction(account: Account, opaqueId: Data, media: Bool, fullscreen: Bool) {
-    var flags: Int32 = 0
-    if media {
-        flags |= (1 << 0)
-    }
-    if fullscreen {
-        flags |= (1 << 1)
-    }
-    let signal = account.network.request(Api.functions.messages.clickSponsoredMessage(flags: flags, randomId: Buffer(data: opaqueId)))
-    |> `catch` { _ -> Signal<Api.Bool, NoError> in
-        return .single(.boolFalse)
-    }
-    |> ignoreValues
-    let _ = signal.start()
 }
 
 func _internal_markAdAsSeen(account: Account, opaqueId: Data) {
-    let signal = account.network.request(Api.functions.messages.viewSponsoredMessage(randomId: Buffer(data: opaqueId)))
-    |> `catch` { _ -> Signal<Api.Bool, NoError> in
-        return .single(.boolFalse)
-    }
-    |> ignoreValues
-    let _ = signal.start()
 }

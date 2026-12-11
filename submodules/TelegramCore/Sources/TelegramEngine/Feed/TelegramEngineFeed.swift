@@ -50,48 +50,25 @@ public extension TelegramEngine {
         /// ends at 1 h, sent with the duration so far. `eventTime` is by the device clock; it is sent in server time.
         @discardableResult
         public func reportEvent(peerId: PeerId, messageId: Int32, action: EngineFeedAction, surface: EngineFeedSurface, attribution: EngineFeedAttribution? = nil, durationMs: Int32? = nil, eventTime: Int32 = Int32(clamping: Int64(Date().timeIntervalSince1970)), held: Bool = false, via: EngineMessage.Id? = nil) -> Int64? {
-#if TELEGRAM_NEWS_FEED_API
-            let randomId = Int64.random(in: 1 ... Int64.max)
-            if let event = PendingFeedEvent(peerId: peerId, messageId: messageId, action: action, surface: surface, attribution: attribution, durationMs: durationMs, eventTime: eventTime &+ feedTimeOffset(self.account.network), randomId: randomId, held: held, via: via) {
-                self.account.feedEventReporter.enqueue(event)
-                return randomId
-            }
-#endif
             return nil
         }
 
         /// A timed action, held from now (`EngineFeedTimedAction`).
         public func reportTimedEvent(peerId: PeerId, messageId: Int32, action: EngineFeedAction, surface: EngineFeedSurface, attribution: EngineFeedAttribution? = nil, eventTime: Int32 = Int32(clamping: Int64(Date().timeIntervalSince1970)), via: EngineMessage.Id? = nil) -> EngineFeedTimedAction? {
-            return self.reportEvent(peerId: peerId, messageId: messageId, action: action, surface: surface, attribution: attribution, eventTime: eventTime, held: true, via: via).map { EngineFeedTimedAction(feed: self, id: $0) }
+            return nil
         }
 
         /// A held event is sent, with its duration (nil: untimed).
         public func releaseEvent(id: Int64, durationMs: Int32?) {
-#if TELEGRAM_NEWS_FEED_API
-            self.account.feedEventReporter.release(randomId: id, durationMs: durationMs)
-#endif
         }
 
         /// A held event is dropped, never sent.
         public func dropEvent(id: Int64) {
-#if TELEGRAM_NEWS_FEED_API
-            self.account.feedEventReporter.drop(randomId: id)
-#endif
         }
 
         /// An action on a forward outside channels (reads.md §6): under the source channel and post, with the place's
         /// surface; nothing for a chat's own message or a hidden source.
         public func reportForwardedPostEvent(messageId: MessageId, action: EngineFeedAction, surface: EngineFeedSurface) {
-#if TELEGRAM_NEWS_FEED_API
-            guard [.chat, .bot, .group, .discussion, .saved].contains(surface) else { return }
-            _ = self.account.postbox.transaction { transaction -> MessageId? in
-                return forwardedFeedPostId(transaction.getMessage(messageId)?.forwardInfo, getPeer: transaction.getPeer)
-            }.startStandalone(next: { [weak self] id in
-                if let id {
-                    self?.reportEvent(peerId: id.peerId, messageId: id.id, action: action, surface: surface, via: messageId)
-                }
-            })
-#endif
         }
 
         /// `requestsHeld`: no request leaves until the context's `releaseRequests()` (News loaded before it is shown).

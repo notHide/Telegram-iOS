@@ -118,8 +118,5 @@ final class NetworkStatsContext {
     }
     
     func add(downloadEvents: [DownloadEvent]) {
-        self.impl.with { impl in
-            impl.add(downloadEvents: downloadEvents)
-        }
     }
 }

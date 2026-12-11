@@ -394,11 +394,7 @@ func requestFeedEvents(
     _ events: [Api.InputFeedEvent],
     request: (NewsRPC<Api.Bool>) -> Signal<Api.Bool, MTRpcError>
 ) -> Signal<FeedEventReporter.DeliveryResult, NoError> {
-    let ids = events.compactMap { event -> Int64? in
-        if case let .inputFeedEvent(value) = event { return value.randomId }
-        return nil
-    }
-    return feedDelivery(request(Api.functions.messages.reportFeedEvents(events: events)), call: "messages.reportFeedEvents \(events.count) rid=\(ids.first ?? 0)..\(ids.last ?? 0)")
+    return .single(.accepted)
 }
 
 /// The answer, and its delivery line (reads-tests §1): `sent <call> → ok` or `→ <error>`.
