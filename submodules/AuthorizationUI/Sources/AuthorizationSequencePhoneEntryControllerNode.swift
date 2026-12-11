@@ -321,8 +321,15 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     private let phoneAndCountryNode: PhoneAndCountryNode
     private let contactSyncNode: ContactSyncNode
     private let proceedNode: SolidRoundedButtonNode
+    private let qrLoginButtonNode: HighlightableButtonNode
     
+    private var qrOverlayNode: ASDisplayNode?
+    private var qrCardNode: ASDisplayNode?
     private var qrNode: ASImageNode?
+    private var qrHintNode: ASTextNode?
+    private var qrCopyButtonNode: HighlightableButtonNode?
+    private var qrCloseButtonNode: HighlightableButtonNode?
+    private var currentQrUrlString: String?
     private let exportTokenDisposable = MetaDisposable()
     private let tokenEventsDisposable = MetaDisposable()
     var accountUpdated: ((UnauthorizedAccount) -> Void)?
@@ -431,6 +438,10 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.proceedNode.isEnabled = false
         self.proceedNode.accessibilityIdentifier = "Auth.PhoneEntry.ContinueButton"
 
+        self.qrLoginButtonNode = HighlightableButtonNode()
+        self.qrLoginButtonNode.setTitle("扫码登录 (QR Code)", with: Font.medium(16.0), with: theme.list.itemAccentColor, for: [])
+        self.qrLoginButtonNode.isHidden = account == nil
+
         super.init()
         
         self.setViewBlock({
@@ -445,6 +456,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.addSubnode(self.noticeActivateAreaNode)
         self.addSubnode(self.phoneAndCountryNode)
         self.addSubnode(self.contactSyncNode)
+        self.addSubnode(self.qrLoginButtonNode)
         self.addSubnode(self.proceedNode)
         self.addSubnode(self.animationNode)
         self.addSubnode(self.managedAnimationNode)
@@ -492,6 +504,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.proceedNode.pressed = { [weak self] in
             self?.checkPhone?()
         }
+
+        self.qrLoginButtonNode.addTarget(self, action: #selector(self.qrLoginPressed), forControlEvents: .touchUpInside)
         
         self.animationNode.completed = { [weak self] _ in
             self?.animationNode.removeFromSupernode()
@@ -679,6 +693,25 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         }
         
         transition.updateFrame(node: self.proceedNode, frame: buttonFrame)
+
+        if !self.qrLoginButtonNode.isHidden {
+            let qrButtonSize = self.qrLoginButtonNode.measure(CGSize(width: bottomMaximumWidth - inset * 2.0, height: 44.0))
+            let qrButtonWidth = max(qrButtonSize.width + 24.0, 160.0)
+            let qrButtonHeight = max(qrButtonSize.height + 12.0, 36.0)
+            let qrButtonFrame = CGRect(
+                origin: CGPoint(
+                    x: bottomBandMinX + floorToScreenPixels((bottomBandWidth - qrButtonWidth) / 2.0),
+                    y: buttonFrame.minY - qrButtonHeight - 10.0
+                ),
+                size: CGSize(width: qrButtonWidth, height: qrButtonHeight)
+            )
+            transition.updateFrame(node: self.qrLoginButtonNode, frame: qrButtonFrame)
+        }
+
+        if let qrOverlayNode = self.qrOverlayNode {
+            qrOverlayNode.frame = CGRect(origin: CGPoint(), size: layout.size)
+            self.layoutQrOverlay(size: layout.size)
+        }
         
         self.animationNode.updateLayout(size: animationSize)
         
@@ -725,19 +758,114 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         }
     }
     
-    @objc private func debugQrTap(_ recognizer: UITapGestureRecognizer) {
-        if self.qrNode == nil {
-            let qrNode = ASImageNode()
-            qrNode.frame = CGRect(origin: CGPoint(x: 16.0, y: 64.0 + 16.0), size: CGSize(width: 200.0, height: 200.0))
-            self.qrNode = qrNode
-            self.addSubnode(qrNode)
-            
-            self.refreshQrToken()
+    @objc private func qrLoginPressed() {
+        self.view.endEditing(true)
+        self.showQrOverlay()
+    }
+
+    @objc private func qrClosePressed() {
+        self.hideQrOverlay()
+    }
+
+    @objc private func qrCopyPressed() {
+        if let urlString = self.currentQrUrlString {
+            UIPasteboard.general.string = urlString
+            self.qrCopyButtonNode?.setTitle("已复制链接", with: Font.medium(15.0), with: self.theme.list.itemAccentColor, for: [])
         }
+    }
+
+    private func showQrOverlay() {
+        guard self.qrOverlayNode == nil else {
+            self.refreshQrToken()
+            return
+        }
+        let overlay = ASDisplayNode()
+        overlay.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        overlay.frame = self.bounds
+        self.addSubnode(overlay)
+        self.qrOverlayNode = overlay
+
+        let card = ASDisplayNode()
+        card.backgroundColor = .white
+        card.cornerRadius = 20.0
+        card.clipsToBounds = true
+        overlay.addSubnode(card)
+        self.qrCardNode = card
+
+        let qrNode = ASImageNode()
+        qrNode.backgroundColor = UIColor(white: 0.95, alpha: 1.0)
+        qrNode.cornerRadius = 12.0
+        qrNode.clipsToBounds = true
+        card.addSubnode(qrNode)
+        self.qrNode = qrNode
+
+        let hintNode = ASTextNode()
+        hintNode.maximumNumberOfLines = 0
+        hintNode.attributedText = NSAttributedString(
+            string: "在另一台已登录的 Telegram 中扫码登录\n设置 → 设备 → 关联桌面设备",
+            font: Font.regular(13.0),
+            textColor: UIColor(white: 0.25, alpha: 1.0),
+            paragraphAlignment: .center
+        )
+        card.addSubnode(hintNode)
+        self.qrHintNode = hintNode
+
+        let copyButton = HighlightableButtonNode()
+        copyButton.setTitle("复制登录链接", with: Font.medium(15.0), with: self.theme.list.itemAccentColor, for: [])
+        copyButton.addTarget(self, action: #selector(self.qrCopyPressed), forControlEvents: .touchUpInside)
+        card.addSubnode(copyButton)
+        self.qrCopyButtonNode = copyButton
+
+        let closeButton = HighlightableButtonNode()
+        closeButton.setTitle("关闭", with: Font.medium(15.0), with: UIColor(white: 0.45, alpha: 1.0), for: [])
+        closeButton.addTarget(self, action: #selector(self.qrClosePressed), forControlEvents: .touchUpInside)
+        card.addSubnode(closeButton)
+        self.qrCloseButtonNode = closeButton
+
+        self.layoutQrOverlay(size: self.bounds.size)
+        self.refreshQrToken()
+    }
+
+    private func layoutQrOverlay(size: CGSize) {
+        guard let card = self.qrCardNode, let qrNode = self.qrNode, let hintNode = self.qrHintNode, let copyButton = self.qrCopyButtonNode, let closeButton = self.qrCloseButtonNode else {
+            return
+        }
+        let cardWidth: CGFloat = min(300.0, size.width - 48.0)
+        let qrSize: CGFloat = 220.0
+        let hintSize = hintNode.measure(CGSize(width: cardWidth - 32.0, height: 100.0))
+        let cardHeight: CGFloat = 24.0 + qrSize + 14.0 + hintSize.height + 16.0 + 40.0 + 16.0
+        card.frame = CGRect(
+            x: floor((size.width - cardWidth) / 2.0),
+            y: floor((size.height - cardHeight) / 2.0),
+            width: cardWidth,
+            height: cardHeight
+        )
+        qrNode.frame = CGRect(x: floor((cardWidth - qrSize) / 2.0), y: 24.0, width: qrSize, height: qrSize)
+        hintNode.frame = CGRect(x: floor((cardWidth - hintSize.width) / 2.0), y: qrNode.frame.maxY + 14.0, width: hintSize.width, height: hintSize.height)
+        let buttonY = hintNode.frame.maxY + 16.0
+        let halfWidth = floor(cardWidth / 2.0)
+        copyButton.frame = CGRect(x: 0.0, y: buttonY, width: halfWidth, height: 40.0)
+        closeButton.frame = CGRect(x: halfWidth, y: buttonY, width: cardWidth - halfWidth, height: 40.0)
+    }
+
+    private func hideQrOverlay() {
+        self.exportTokenDisposable.set(nil)
+        self.currentQrUrlString = nil
+        self.qrOverlayNode?.removeFromSupernode()
+        self.qrOverlayNode = nil
+        self.qrCardNode = nil
+        self.qrNode = nil
+        self.qrHintNode = nil
+        self.qrCopyButtonNode = nil
+        self.qrCloseButtonNode = nil
+    }
+
+    @objc private func debugQrTap(_ recognizer: UITapGestureRecognizer) {
+        self.showQrOverlay()
     }
     
     private func refreshQrToken() {
-        guard let account = self.account else {
+        guard let account = self.account, self.qrOverlayNode != nil else {
             return
         }
         let sharedContext = self.sharedContext
@@ -763,17 +891,17 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             switch result {
             case let .displayToken(token):
                 var tokenString = token.value.base64EncodedString()
-                //print("export token \(tokenString)")
                 tokenString = tokenString.replacingOccurrences(of: "+", with: "-")
                 tokenString = tokenString.replacingOccurrences(of: "/", with: "_")
                 let urlString = "tg://login?token=\(tokenString)"
+                strongSelf.currentQrUrlString = urlString
                 let _ = (qrCode(string: urlString, color: .black, backgroundColor: .white, icon: .none)
                 |> deliverOnMainQueue).startStandalone(next: { _, generate in
                     guard let strongSelf = self else {
                         return
                     }
                     
-                    let context = generate(TransformImageArguments(corners: ImageCorners(), imageSize: CGSize(width: 200.0, height: 200.0), boundingSize: CGSize(width: 200.0, height: 200.0), intrinsicInsets: UIEdgeInsets()))
+                    let context = generate(TransformImageArguments(corners: ImageCorners(), imageSize: CGSize(width: 220.0, height: 220.0), boundingSize: CGSize(width: 220.0, height: 220.0), intrinsicInsets: UIEdgeInsets()))
                     if let image = context?.generateImage() {
                         strongSelf.qrNode?.image = image
                     }
@@ -799,7 +927,16 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
                 strongSelf.refreshQrToken()
             case .loggedIn, .passwordRequested:
                 strongSelf.exportTokenDisposable.set(nil)
+                strongSelf.hideQrOverlay()
             }
+        }, error: { [weak self] _ in
+            guard let strongSelf = self else {
+                return
+            }
+            strongSelf.exportTokenDisposable.set((Signal<Never, NoError>.complete()
+            |> delay(3.0, queue: .mainQueue())).startStrict(completed: {
+                self?.refreshQrToken()
+            }))
         }))
     }
 }
