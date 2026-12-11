@@ -88,7 +88,8 @@ func chatHistoryEntriesForView(
     adMessage: Message?,
     dynamicAdMessages: [Message],
     isMusicPlaylist: Bool,
-    pinToTopStableId: EngineMessage.StableId?
+    pinToTopStableId: EngineMessage.StableId?,
+    blockedPeerIds: Set<EnginePeer.Id> = Set()
 ) -> ([ChatHistoryEntry], ChatHistoryEntriesForViewState) {
     var currentState = currentState
     
@@ -168,10 +169,63 @@ func chatHistoryEntriesForView(
         }
     }
     
+    let isGroupChat: Bool
+    if chatPeer is TelegramGroup {
+        isGroupChat = true
+    } else if let channel = chatPeer as? TelegramChannel, case .group = channel.info, !channel.isMonoForum {
+        isGroupChat = true
+    } else {
+        isGroupChat = false
+    }
+
+    let blockedMessagePlaceholderText = "此人已被屏蔽，消息不予展示"
+    let sanitizeBlockedMessage: (Message, String) -> Message = { source, text in
+        let preservedAttributes = source.attributes.filter { $0 is ConsumablePersonalMentionMessageAttribute }
+        return Message(
+            stableId: source.stableId,
+            stableVersion: source.stableVersion,
+            id: source.id,
+            globallyUniqueId: source.globallyUniqueId,
+            groupingKey: source.groupingKey,
+            groupInfo: source.groupInfo,
+            threadId: source.threadId,
+            timestamp: source.timestamp,
+            flags: source.flags,
+            tags: source.tags,
+            globalTags: source.globalTags,
+            localTags: source.localTags,
+            customTags: source.customTags,
+            forwardInfo: nil,
+            author: source.author,
+            text: text,
+            attributes: preservedAttributes,
+            media: [],
+            peers: source.peers,
+            associatedMessages: SimpleDictionary<MessageId, Message>(),
+            associatedMessageIds: [],
+            associatedMedia: [:],
+            associatedThreadInfo: source.associatedThreadInfo,
+            associatedStories: [:]
+        )
+    }
+
     var count = 0
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         var isRead = entry.isRead
+
+        var isBlockedSender = false
+        if isGroupChat, !blockedPeerIds.isEmpty, let authorId = message.author?.id, authorId != context.account.peerId, blockedPeerIds.contains(authorId) {
+            let isServiceAction = message.media.contains(where: { $0 is TelegramMediaAction })
+            var isChannelPostRoot = false
+            if case let .replyThread(replyThreadMessage) = location, replyThreadMessage.isChannelPost && replyThreadMessage.effectiveTopId == message.id {
+                isChannelPostRoot = true
+            }
+            if !isServiceAction && !isChannelPostRoot {
+                isBlockedSender = true
+                message = sanitizeBlockedMessage(message, blockedMessagePlaceholderText)
+            }
+        }
         
         var pinToTop = false
         if message.stableId == pinToTopStableId {
@@ -274,7 +328,7 @@ func chatHistoryEntriesForView(
                     isCentered = link.isCentered
                 }
                 
-                let attributes = ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: isCentered, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop)
+                let attributes = ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: isCentered, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop, isBlockedSender: isBlockedSender)
                 
                 let groupStableId = currentState.messageGroupStableId(messageStableId: message.stableId, groupId: messageGroupingKey, isLocal: Namespaces.Message.allLocal.contains(message.id.namespace))
                 var found = false
@@ -328,7 +382,7 @@ func chatHistoryEntriesForView(
                     isCentered = link.isCentered
                 }
                 
-                entries.append(.MessageEntry(message, presentationData, isRead, entry.location, selection, ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: isCentered, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop)))
+                entries.append(.MessageEntry(message, presentationData, isRead, entry.location, selection, ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: isCentered, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop, isBlockedSender: isBlockedSender)))
             }
         } else {
             let selection: ChatHistoryMessageSelection
@@ -338,7 +392,19 @@ func chatHistoryEntriesForView(
                 selection = .none
             }
             
-            entries.append(.MessageEntry(message, presentationData, isRead, entry.location, selection, ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: false, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop)))
+            entries.append(.MessageEntry(message, presentationData, isRead, entry.location, selection, ChatMessageEntryAttributes(rank: adminRank, isContact: entry.attributes.authorIsContact, contentTypeHint: contentTypeHint, updatingMedia: updatingMedia[message.id], isPlaying: message.index == associatedData.currentlyPlayingMessageId, isCentered: false, authorStoryStats: message.author.flatMap { view.peerStoryStats[$0.id] }, displayContinueThreadFooter: false, pinToTop: pinToTop, isBlockedSender: isBlockedSender)))
+        }
+    }
+
+    for i in 0 ..< entries.count {
+        if case let .MessageGroupEntry(groupStableId, messages, presentationData) = entries[i], messages.count > 1, messages.contains(where: { $0.3.isBlockedSender }) {
+            var updatedMessages = messages
+            for j in 0 ..< updatedMessages.count {
+                if updatedMessages[j].3.isBlockedSender {
+                    updatedMessages[j].0 = sanitizeBlockedMessage(updatedMessages[j].0, j == 0 ? blockedMessagePlaceholderText : "")
+                }
+            }
+            entries[i] = .MessageGroupEntry(groupStableId, updatedMessages, presentationData)
         }
     }
     

@@ -13,6 +13,10 @@ public extension TelegramEngine {
             return _internal_requestUpdatePeerIsBlocked(account: self.account, peerId: peerId, isBlocked: isBlocked, sourceMessageId: sourceMessageId)
         }
 
+        public func blockedPeerIds() -> Signal<Set<EnginePeer.Id>, NoError> {
+            return _internal_blockedPeerIds(account: self.account)
+        }
+
         public func requestUpdatePeerIsBlockedFromStories(peerId: PeerId, isBlocked: Bool) -> Signal<Void, NoError> {
             return _internal_requestUpdatePeerIsBlockedFromStories(account: self.account, peerId: peerId, isBlocked: isBlocked)
         }

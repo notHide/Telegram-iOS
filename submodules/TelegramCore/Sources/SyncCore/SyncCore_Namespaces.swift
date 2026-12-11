@@ -362,6 +362,7 @@ private enum PreferencesKeyValues: Int32 {
     case pendingSyncReferences = 55
     case aiComposeChatStyle = 56
     case pendingEphemeralSendPeers = 57
+    case blockedPeerIds = 58
 }
 
 public func applicationSpecificPreferencesKey(_ value: Int32) -> ValueBoxKey {
@@ -690,6 +691,11 @@ public struct PreferencesKeys {
         key.setInt64(4, value: peerId.toInt64())
         return key
     }
+    public static let blockedPeerIds: ValueBoxKey = {
+        let key = ValueBoxKey(length: 4)
+        key.setInt32(0, value: PreferencesKeyValues.blockedPeerIds.rawValue)
+        return key
+    }()
 }
 
 private enum SharedDataKeyValues: Int32 {

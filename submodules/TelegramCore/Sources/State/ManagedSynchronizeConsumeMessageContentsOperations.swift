@@ -130,36 +130,5 @@ func managedSynchronizeConsumeMessageContentOperations(postbox: Postbox, network
 }
 
 private func synchronizeConsumeMessageContents(transaction: Transaction, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeConsumeMessageContentsOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
-    if peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup {
-        return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: operation.messageIds.map { $0.id })), once: once, logTag: "SynchronizeConsumeMessageContents", describe: { "messages.readMessageContents" })
-        |> map(Optional.init)
-        |> `catch` { _ -> Signal<Api.messages.AffectedMessages?, NoError> in
-            return .single(nil)
-        }
-        |> mapToSignal { result -> Signal<Void, NoError> in
-            if let result = result {
-                switch result {
-                    case let .affectedMessages(affectedMessagesData):
-                        let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
-                        stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
-                }
-            }
-            return .complete()
-        }
-    } else if peerId.namespace == Namespaces.Peer.CloudChannel {
-        if let peer = transaction.getPeer(peerId), let inputChannel = apiInputChannel(peer) {
-            return requestRetryingTransientErrors(network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: operation.messageIds.map { $0.id })), once: once, logTag: "SynchronizeConsumeMessageContents", describe: { "channels.readMessageContents" })
-            |> map(Optional.init)
-            |> `catch` { _ -> Signal<Api.Bool?, NoError> in
-                return .single(nil)
-            }
-            |> mapToSignal { result -> Signal<Void, NoError> in
-                return .complete()
-            }
-        } else {
-            return .complete()
-        }
-    } else {
-        return .complete()
-    }
+    return .complete()
 }

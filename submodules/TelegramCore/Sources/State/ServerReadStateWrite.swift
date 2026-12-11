@@ -48,19 +48,5 @@ func resetIncomingReadStatesKeepingLocalMarks(transaction: Transaction, _ states
 /// of the server's. A push already queued keeps its `thenSync`; a queued validation is kept after the push when
 /// `keepingValidation` (false for validation itself, whose answer is what found the server behind).
 func resetIncomingReadStates(transaction: Transaction, _ states: [PeerId: [MessageId.Namespace: PeerReadState]], pushingLocalMarksOf peerIds: Set<PeerId>, keepingValidation: Bool = true) {
-    var thenSync: [PeerId: Bool] = [:]
-    for peerId in peerIds {
-        switch transaction.getIncomingReadStateSynchronizationOperation(peerId) {
-        case let .Push(_, value)?:
-            thenSync[peerId] = value
-        case .Validate?:
-            thenSync[peerId] = keepingValidation
-        case nil:
-            thenSync[peerId] = false
-        }
-    }
     transaction.resetIncomingReadStates(states)
-    for (peerId, thenSync) in thenSync {
-        transaction.setNeedsIncomingReadStatePush(peerId, thenSync: thenSync)
-    }
 }

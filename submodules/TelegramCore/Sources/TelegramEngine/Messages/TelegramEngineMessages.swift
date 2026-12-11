@@ -101,56 +101,7 @@ func requestPeerReadMetrics(
     metrics: [TelegramMessageReadMetric],
     request: (NewsRPC<Api.Bool>) -> Signal<Api.Bool, MTRpcError>
 ) -> Signal<Never, NoError> {
-    return request(Api.functions.messages.reportReadMetrics(
-        peer: peer,
-        metrics: metrics.map { metric in
-            #if TELEGRAM_NEWS_FEED_API
-            let recommendation = metric.attribution?.recommendation
-            var flags: Int32 = 0
-            // No slate: neither id nor rank (reads.md §5; rank 0 goes only with an id).
-            if recommendation?.id != nil { flags |= (1 << 0) | (1 << 1) }
-            if metric.surface != nil { flags |= 1 << 3 }
-            if metric.attribution != nil { flags |= 1 << 2 }
-            if metric.eventTime != nil { flags |= 1 << 4 }
-            return Api.InputMessageReadMetric.inputMessageReadMetric(Api.InputMessageReadMetric.Cons_inputMessageReadMetric(
-                msgId: metric.messageId.id,
-                viewId: metric.id,
-                timeInViewMs: Int32(clamping: metric.timeInViewMs),
-                activeTimeInViewMs: Int32(clamping: metric.activeTimeInViewMs),
-                heightToViewportRatioPermille: Int32((metric.heightToViewportRatio * 1000.0).rounded()),
-                seenRangeRatioPermille: Int32((metric.seenRangeRatio * 1000.0).rounded()),
-                flags: flags,
-                recommendationId: recommendation?.id,
-                recommendationRank: recommendation?.id == nil ? nil : recommendation?.rank,
-                recommendationRole: metric.attribution?.role.rawValue,
-                surface: metric.surface?.rawValue,
-                eventTime: metric.eventTime
-            ))
-            #else
-            // The feed is parked: no recommendation, surface or event time (the schema has none).
-            return Api.InputMessageReadMetric.inputMessageReadMetric(Api.InputMessageReadMetric.Cons_inputMessageReadMetric(
-                msgId: metric.messageId.id,
-                viewId: metric.id,
-                timeInViewMs: Int32(metric.timeInViewMs),
-                activeTimeInViewMs: Int32(metric.activeTimeInViewMs),
-                heightToViewportRatioPermille: Int32((metric.heightToViewportRatio * 1000.0).rounded()),
-                seenRangeRatioPermille: Int32((metric.seenRangeRatio * 1000.0).rounded())
-            ))
-            #endif
-        }
-    ))
-    |> `catch` { error -> Signal<Api.Bool, NoError> in
-        Logger.shared.log("ReadMetrics", "sent messages.reportReadMetrics \(metrics.count) → \(error.errorDescription ?? "error")")
-        return .complete()
-    }
-    |> mapToSignal { result -> Signal<Never, NoError> in
-        if case .boolTrue = result {
-            Logger.shared.log("ReadMetrics", "sent messages.reportReadMetrics \(metrics.count) → ok")
-        } else {
-            Logger.shared.log("ReadMetrics", "sent messages.reportReadMetrics \(metrics.count) → false")
-        }
-        return .complete()
-    }
+    return .complete()
 }
 
 extension TelegramMessageReadMetric {

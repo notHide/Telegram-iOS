@@ -282,108 +282,7 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
 }
 
 private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
-    if peerId.namespace == Namespaces.Peer.SecretChat {
-        // Decide whether a request is needed before looking the peer up: inputSecretChat fails
-        // with .retry when the peer is not a TelegramSecretChat, which would respin an operation
-        // that has already been decided against. (A peer that is not stored ends it, R-5.)
-        guard case let .indexBased(maxIncomingReadIndex, _, _, _) = readState else {
-            return .single(readState)
-        }
-        // The marker is still at MessageIndex.lowerBound while nothing has been read, and
-        // several paths schedule a push without moving it - marking the chat unread, or a
-        // bare .Push that no read state change accompanied. Its zero date is not one the
-        // server accepts: it answers MAX_DATE_INVALID, and there is nothing to report.
-        if maxIncomingReadIndex.timestamp <= 0 {
-            return .single(readState)
-        }
-        return inputSecretChat(postbox: postbox, peerId: peerId)
-        |> mapToSignal { inputPeer -> Signal<PeerReadState, PeerReadStateValidationError> in
-            guard let inputPeer = inputPeer else {
-                return .single(readState)
-            }
-            // A rejected push must not be retried: the operation is only cleared once it
-            // succeeds, so a permanent rejection would loop without end. (The cloud branches
-            // below ask a transient error again and end on a definite answer, R-1.)
-            return network.request(Api.functions.messages.readEncryptedHistory(peer: inputPeer, maxDate: maxIncomingReadIndex.timestamp))
-            |> `catch` { _ -> Signal<Api.Bool, NoError> in
-                return .complete()
-            }
-            |> mapToSignal { _ -> Signal<PeerReadState, NoError> in
-                return .complete()
-            }
-            |> castError(PeerReadStateValidationError.self)
-            |> then(Signal<PeerReadState, PeerReadStateValidationError>.single(readState))
-        }
-    } else {
-        return inputPeer(postbox: postbox, peerId: peerId)
-        |> mapToSignal { inputPeer -> Signal<PeerReadState, PeerReadStateValidationError> in
-            guard let inputPeer = inputPeer else {
-                return .single(readState)
-            }
-            switch inputPeer {
-            case let .inputPeerChannel(inputPeerChannelData):
-                let (channelId, accessHash) = (inputPeerChannelData.channelId, inputPeerChannelData.accessHash)
-                switch readState {
-                case let .idBased(maxIncomingReadId, _, _, _, markedUnread):
-                    // A transient error is asked again with the backoff; a definite answer ends the push, logged (R-1).
-                    var pushSignal: Signal<Void, NoError> = readStateRequestRetryingTransientErrors(network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: channelId, accessHash: accessHash)), maxId: maxIncomingReadId)), describe: { "\(peerId): channels.readHistory(\(maxIncomingReadId))" })
-                    |> mapToSignal { _ -> Signal<Void, NoError> in
-                        return .complete()
-                    }
-                    if markedUnread {
-                        pushSignal = pushSignal
-                        |> then(readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))), describe: { "\(peerId): markDialogUnread" })
-                        |> mapToSignal { _ -> Signal<Void, NoError> in
-                            return .complete()
-                        })
-                    }
-                    return pushSignal
-                    |> mapError { _ -> PeerReadStateValidationError in
-                    }
-                    |> mapToSignal { _ -> Signal<PeerReadState, PeerReadStateValidationError> in
-                        return .complete()
-                    }
-                    |> then(Signal<PeerReadState, PeerReadStateValidationError>.single(readState))
-                case .indexBased:
-                    return .single(readState)
-                }
-            default:
-                switch readState {
-                case let .idBased(maxIncomingReadId, _, _, _, markedUnread):
-                    // A transient error is asked again with the backoff; a definite answer ends the push, logged (R-1).
-                    var pushSignal: Signal<Void, NoError> = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId)), describe: { "\(peerId): messages.readHistory(\(maxIncomingReadId))" })
-                    |> mapToSignal { result -> Signal<Void, NoError> in
-                        if let result = result {
-                            switch result {
-                                case let .affectedMessages(affectedMessagesData):
-                                    let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
-                                    stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
-                            }
-                        }
-                        return .complete()
-                    }
-
-                    if markedUnread {
-                        pushSignal = pushSignal
-                        |> then(readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))), describe: { "\(peerId): markDialogUnread" })
-                        |> mapToSignal { _ -> Signal<Void, NoError> in
-                            return .complete()
-                        })
-                    }
-                    
-                    return pushSignal
-                    |> mapError { _ -> PeerReadStateValidationError in
-                    }
-                    |> mapToSignal { _ -> Signal<PeerReadState, PeerReadStateValidationError> in
-                        return .complete()
-                    }
-                    |> then(Signal<PeerReadState, PeerReadStateValidationError>.single(readState))
-                case .indexBased:
-                    return .single(readState)
-                }
-            }
-        }
-    }
+    return .single(readState)
 }
 
 /// Whether a push of `pushed` leaves the server at or past `local`'s incoming mark, with the same unread mark (R-1).
@@ -482,9 +381,8 @@ func synchronizePeerReadState(network: Network, postbox: Postbox, stateManager: 
         var signal: Signal<Never, PeerReadStateValidationError> = .complete()
         if push {
             signal = signal
-            |> then(pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, willValidate: validate))
-        }
-        if validate {
+            |> then(pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, willValidate: false))
+        } else if validate {
             signal = signal
             |> then(validatePeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId))
         }

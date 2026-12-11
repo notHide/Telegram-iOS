@@ -139,60 +139,7 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
             return .single(.pushed(content: SyncCoreReadStateAnswerBox(.nothing)))
         }
         let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))
-        let sent: Signal<Void, SyncCoreRequestError>
-        if peerId.namespace == Namespaces.Peer.SecretChat {
-            // A read date of zero (nothing read yet, or a push no read accompanied) is not one the server takes
-            // (MAX_DATE_INVALID): nothing to send, as on the old path.
-            guard case let .indexBased(maxIncomingReadIndex, _, _, _) = readState, maxIncomingReadIndex.timestamp > 0 else {
-                return .single(.pushed(content: pushed))
-            }
-            guard let inputPeer = apiInputSecretChat(peer) else {
-                return .single(.failed(error: .transient))
-            }
-            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readEncryptedHistory(peer: inputPeer, maxDate: maxIncomingReadIndex.timestamp)))
-            |> map { _ -> Void in
-                return Void()
-            }
-        } else {
-            guard case let .idBased(maxIncomingReadId, _, _, _, markedUnread) = readState else {
-                return .single(.pushed(content: pushed))
-            }
-            guard let inputPeer = apiInputPeer(peer) else {
-                return .single(.failed(error: .transient))
-            }
-            let read: Signal<Void, SyncCoreRequestError>
-            switch inputPeer {
-            case let .inputPeerChannel(inputPeerChannelData):
-                read = syncCoreReadStateRequest(network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: inputPeerChannelData.channelId, accessHash: inputPeerChannelData.accessHash)), maxId: maxIncomingReadId)))
-                |> map { _ -> Void in
-                    return Void()
-                }
-            default:
-                read = syncCoreReadStateRequest(network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId)))
-                |> map { result -> Void in
-                    switch result {
-                    case let .affectedMessages(affectedMessagesData):
-                        addUpdateGroups([.updatePts(pts: affectedMessagesData.pts, ptsCount: affectedMessagesData.ptsCount)])
-                    }
-                    return Void()
-                }
-            }
-            if markedUnread {
-                sent = read
-                |> mapToSignal { _ -> Signal<Void, SyncCoreRequestError> in
-                    return syncCoreReadStateRequest(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))))
-                    |> map { _ -> Void in
-                        return Void()
-                    }
-                }
-            } else {
-                sent = read
-            }
-        }
-        return syncCoreReadStateAnswer(sent
-        |> map { _ -> SyncCoreReadStateAnswer in
-            return .pushed(content: pushed)
-        })
+        return .single(.pushed(content: pushed))
     }
 }
 
@@ -279,39 +226,7 @@ private enum SyncCoreThreadReadRequest {
 /// `messages.readDiscussion` otherwise (`PendingThreadReads.swift`). A chat or sub-peer that is not stored or cannot be
 /// named is a definite answer (the old path drops it, logged).
 private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId: PeerId, threadId: Int64, maxId: Int32) -> Signal<SyncCoreReadStateAnswer, NoError> {
-    return postbox.transaction { transaction -> SyncCoreThreadReadRequest? in
-        guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
-            return nil
-        }
-        if peer.isMonoForum {
-            guard let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) else {
-                return nil
-            }
-            return .savedHistory(inputPeer, subPeer)
-        }
-        return .discussion(inputPeer)
-    }
-    |> mapToSignal { request -> Signal<SyncCoreReadStateAnswer, NoError> in
-        let sent: Signal<Void, SyncCoreRequestError>
-        switch request {
-        case nil:
-            return .single(.failed(error: .definite(code: 0, description: "the chat or its sub-peer is not stored or cannot be named")))
-        case let .discussion(inputPeer)?:
-            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: maxId)))
-            |> map { _ -> Void in
-                return Void()
-            }
-        case let .savedHistory(inputPeer, subPeer)?:
-            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: maxId)))
-            |> map { _ -> Void in
-                return Void()
-            }
-        }
-        return syncCoreReadStateAnswer(sent
-        |> map { _ -> SyncCoreReadStateAnswer in
-            return .pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId)))
-        })
-    }
+    return .single(.pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId))))
 }
 
 /// The thread's queued read mark (`PreferencesKeys.pendingThreadReads`), nil when none is queued.
@@ -430,14 +345,6 @@ extension AccountStateManager.Impl {
             case let .pushed(namespace, pushed):
                 if let current = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == namespace })?.1, !pushedReadStateCoversLocalMark(local: current, pushed: pushed) {
                     return superseded("the local read state is not the one pushed (\(current) over \(pushed))")
-                }
-                // A push queued to sync after it (`thenSync`: a writer that kept the local mark over an answer it could not
-                // vouch for, the account reset among them) is validated once the server has it, as the old path's
-                // synchronizer does (`pushPeerReadState`, then `validatePeerReadState`): the validation goes back to the
-                // machine as the store's operation (`testAPushQueuedToSyncAfterItIsValidatedOnceItCommits`).
-                if case .Push(_, true)? = transaction.getIncomingReadStateSynchronizationOperation(peerId) {
-                    transaction.setNeedsIncomingReadStateSynchronization(peerId)
-                    return (.applied, syncCoreStoredReadState(transaction: transaction, peerId: peerId, operation: .Validate))
                 }
                 transaction.confirmSynchronizedIncomingReadState(peerId)
             case let .server(readState, resetEpoch):

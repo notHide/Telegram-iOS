@@ -39,9 +39,17 @@ extension ReplayContext {
     }
     
     func applyUpdateCachedPeerData(_ id: PeerId, _ f: @escaping (CachedPeerData?) -> CachedPeerData?) {
+        var updatedUserBlocked: Bool?
         transaction.updatePeerCachedData(peerIds: Set([id]), update: { _, current in
-            return f(current)
+            let updated = f(current)
+            if let userData = updated as? CachedUserData {
+                updatedUserBlocked = userData.isBlocked
+            }
+            return updated
         })
+        if let updatedUserBlocked {
+            updateCachedBlockedPeerId(transaction: transaction, peerId: id, isBlocked: updatedUserBlocked)
+        }
     }
     
     func applyMergePeerPresences(_ statuses: [PeerId: UpdatedApiPresence], _ explicit: Bool) {

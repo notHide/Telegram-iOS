@@ -2510,16 +2510,7 @@ public func peerInfoScreenData(
 /// not the private chat, so it follows the direct-messages channel's own protection (which cannot
 /// be enabled today) and never the private chat's.
 public func peerInfoIsCopyProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Bool {
-    if sharedMediaFromForumTopic != nil {
-        return data.sharedMediaPeer?.isCopyProtectionEnabled ?? false
-    }
-    var isCopyProtected = false
-    if let cachedUserData = data.cachedData as? CachedUserData, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled) {
-        isCopyProtected = true
-    } else if let peer = data.peer, peer.isCopyProtectionEnabled {
-        isCopyProtected = true
-    }
-    return isCopyProtected
+    return false
 }
 
 public func canEditPeerInfo(context: AccountContext, peer: EnginePeer?, chatLocation: ChatLocation, threadData: MessageHistoryThreadData?) -> Bool {

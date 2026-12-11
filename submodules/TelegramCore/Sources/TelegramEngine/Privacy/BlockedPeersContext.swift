@@ -202,6 +202,9 @@ public final class BlockedPeersContext {
                             return previous.withUpdatedIsBlocked(validPeerIds.contains(peerId))
                         }
                     })
+                    if case .blocked = subject {
+                        setCachedBlockedPeerIds(transaction: transaction, peerIds: validPeerIds)
+                    }
                     return peers
                 }
                 |> castError(BlockedPeersContextAddError.self)
@@ -257,6 +260,9 @@ public final class BlockedPeersContext {
                                 return previous.withUpdatedIsBlocked(true)
                             }
                         })
+                    }
+                    if case .blocked = subject {
+                        updateCachedBlockedPeerId(transaction: transaction, peerId: peerId, isBlocked: true)
                     }
                     
                     return transaction.getPeer(peerId)
@@ -330,6 +336,9 @@ public final class BlockedPeersContext {
                                 return previous.withUpdatedIsBlocked(false)
                             }
                         })
+                    }
+                    if case .blocked = subject {
+                        updateCachedBlockedPeerId(transaction: transaction, peerId: peerId, isBlocked: false)
                     }
                     return transaction.getPeer(peerId)
                 }

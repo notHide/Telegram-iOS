@@ -852,7 +852,7 @@ public final class AccountViewTracker {
                             guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
                                 return .complete()
                             }
-                            return account.network.request(Api.functions.messages.getMessagesViews(peer: inputPeer, id: messageIds.map { $0.id }, increment: .boolTrue))
+                            return account.network.request(Api.functions.messages.getMessagesViews(peer: inputPeer, id: messageIds.map { $0.id }, increment: .boolFalse))
                             |> map(Optional.init)
                             |> `catch` { _ -> Signal<Api.messages.MessageViews?, NoError> in
                                 return .single(nil)
@@ -1006,59 +1006,6 @@ public final class AccountViewTracker {
     }
     
     public func updateSeenLiveLocationForMessageIds(messageIds: Set<MessageId>) {
-        self.queue.async { [self] in
-            var addedMessageIds: [MessageId] = []
-            let timestamp = Int32(CFAbsoluteTimeGetCurrent())
-            for messageId in messageIds {
-                let messageTimestamp = self.updatedSeenLiveLocationMessageIdsAndTimestamps[messageId]
-                if messageTimestamp == nil || messageTimestamp! < timestamp - 1 * 60 {
-                    self.updatedSeenLiveLocationMessageIdsAndTimestamps[messageId] = timestamp
-                    addedMessageIds.append(messageId)
-                }
-            }
-            if !addedMessageIds.isEmpty {
-                for (peerId, messageIds) in messagesIdsGroupedByPeerId(Set(addedMessageIds)) {
-                    let disposableId = self.nextSeenLiveLocationDisposableId
-                    self.nextSeenLiveLocationDisposableId += 1
-                    
-                    if let account = self.account {
-                        let signal = (account.postbox.transaction { transaction -> Signal<Void, NoError> in
-                            if let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) {
-                                let request: Signal<Bool, MTRpcError>
-                                switch inputPeer {
-                                case .inputPeerChat, .inputPeerSelf, .inputPeerUser:
-                                    request = account.network.request(Api.functions.messages.readMessageContents(id: messageIds.map { $0.id }))
-                                    |> map { _ in true }
-                                case let .inputPeerChannel(inputPeerChannelData):
-                                    let (channelId, accessHash) = (inputPeerChannelData.channelId, inputPeerChannelData.accessHash)
-                                    request = account.network.request(Api.functions.channels.readMessageContents(channel: .inputChannel(.init(channelId: channelId, accessHash: accessHash)), id: messageIds.map { $0.id }))
-                                    |> map { _ in true }
-                                default:
-                                    return .complete()
-                                }
-                                
-                                return request
-                                |> `catch` { _ -> Signal<Bool, NoError> in
-                                    return .single(false)
-                                }
-                                |> mapToSignal { _ -> Signal<Void, NoError> in
-                                    return .complete()
-                                }
-                            } else {
-                                return .complete()
-                            }
-                        }
-                        |> switchToLatest)
-                        |> afterDisposed { [weak self] in
-                            self?.queue.async {
-                                self?.seenLiveLocationDisposables.set(nil, forKey: disposableId)
-                            }
-                        }
-                        self.seenLiveLocationDisposables.set(signal.start(), forKey: disposableId)
-                    }
-                }
-            }
-        }
     }
     
     public func updatedExtendedMediaForMessageIds(messageIds: Set<MessageId>) {
