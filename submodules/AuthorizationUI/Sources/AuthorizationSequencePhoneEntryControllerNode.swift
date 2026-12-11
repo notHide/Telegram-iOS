@@ -925,7 +925,12 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
                     self?.refreshQrToken()
                 }))
                 strongSelf.refreshQrToken()
-            case .loggedIn, .passwordRequested:
+            case let .passwordRequested(updatedAccount):
+                strongSelf.exportTokenDisposable.set(nil)
+                strongSelf.account = updatedAccount
+                strongSelf.accountUpdated?(updatedAccount)
+                strongSelf.hideQrOverlay()
+            case .loggedIn:
                 strongSelf.exportTokenDisposable.set(nil)
                 strongSelf.hideQrOverlay()
             }
