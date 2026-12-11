@@ -83,11 +83,7 @@ func managedSynchronizeAppLogEventsOperations(postbox: Postbox, network: Network
 /// logged and drops the batch (M6's O-6: any error dropped it). The batch's own deadline still applies
 /// (`AppLogEventCollection.request`).
 func sendAppLogEvents(network: Network, events: [Api.InputAppEvent], once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
-    return requestRetryingTransientErrors(network.request(Api.functions.help.saveAppLog(events: events)), once: once, logTag: "SynchronizeAppLogEvents", describe: {
-        return "help.saveAppLog (\(events.count) events)"
-    })
-    |> `catch` { _ -> Signal<Api.Bool, NoError> in .complete() }
-    |> mapToSignal { _ -> Signal<Void, NoError> in .complete() }
+    return .complete()
 }
 
 func synchronizeAppLogEventsBatch(postbox: Postbox, entries allEntries: [PeerMergedOperationLogEntry], clock: @escaping () -> Double = { Date().timeIntervalSince1970 }, requestTimeout: Double = AppLogEventLimits.requestTimeout, send: @escaping ([Api.InputAppEvent]) -> Signal<Void, NoError>) -> Signal<Void, NoError> {

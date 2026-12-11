@@ -61,14 +61,7 @@ struct NetworkTelemetryOverrides {
 var networkTelemetryOverrides = NetworkTelemetryOverrides()
 
 func networkTelemetryShouldRecord(supplementary: Bool, isAppExtension: Bool, configuration: NetworkTelemetryConfiguration) -> Bool {
-    guard AppLogEventCollection.allowsLegacyEvents else { return false }
-    if let recording = networkTelemetryOverrides.recording {
-        return recording
-    }
-    if supplementary || isAppExtension {
-        return false
-    }
-    return networkTelemetryAlwaysRecords || configuration.isEnabled
+    return false
 }
 
 func networkTelemetrySystemVersion() -> String {
