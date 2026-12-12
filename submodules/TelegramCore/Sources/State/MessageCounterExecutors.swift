@@ -536,7 +536,33 @@ func messageCounterStoredReadAll(transaction: Transaction, key: MessageCounterKe
 /// thread (a topic's `top_msg_id`; a monoforum thread's saved peer, which only the reactions' request carries). Nil when
 /// the chat cannot be addressed, or for a monoforum thread's mentions (it keeps none).
 func messageCounterReadAllRequest(transaction: Transaction, network: Network, key: MessageCounterKey) -> Signal<Api.messages.AffectedHistory, MTRpcError>? {
-    return nil
+    guard let peer = transaction.getPeer(key.peerId), let inputPeer = apiInputPeer(peer) else {
+        return nil
+    }
+    var flags: Int32 = 0
+    var topMsgId: Int32?
+    var savedPeerId: Api.InputPeer?
+    if let threadId = key.threadId {
+        if peer.isMonoForum {
+            if key.kind == .mention {
+                return nil
+            }
+            if let subPeerId = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) {
+                flags |= 1 << 1
+                savedPeerId = subPeerId
+            }
+        } else {
+            flags |= 1 << 0
+            topMsgId = Int32(clamping: threadId)
+        }
+    }
+    if key.kind == .mention {
+        return network.request(Api.functions.messages.readMentions(flags: flags, peer: inputPeer, topMsgId: topMsgId))
+    } else if key.kind == .reaction {
+        return network.request(Api.functions.messages.readReactions(flags: flags, peer: inputPeer, topMsgId: topMsgId, savedPeerId: savedPeerId))
+    } else {
+        return network.request(Api.functions.messages.readPollVotes(flags: flags, peer: inputPeer, topMsgId: topMsgId))
+    }
 }
 
 /// A read-all answer's pts: a channel's is the channel's, any other chat's the account's.
