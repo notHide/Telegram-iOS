@@ -127,7 +127,7 @@ private func syncCoreReadStateAnswer(_ signal: Signal<SyncCoreReadStateAnswer, S
 private let syncCoreReadStatePeerNotStored = SyncCoreRequestError.definite(code: 0, description: "the peer is not stored")
 
 /// A chat's push: its local read state, read now, sent once.
-private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: PeerId, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
+private func syncCorePeerReadPush(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId) -> Signal<SyncCoreReadStateAnswer, NoError> {
     return postbox.transaction { transaction -> (Peer?, (MessageId.Namespace, PeerReadState)?) in
         return (transaction.getPeer(peerId), syncCoreLocalReadState(transaction: transaction, peerId: peerId))
     }
@@ -139,7 +139,9 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
             return .single(.pushed(content: SyncCoreReadStateAnswerBox(.nothing)))
         }
         let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))
-        return .single(.pushed(content: pushed))
+        let request = hidegramPushBroadcastInbox(postbox: postbox, network: network, accountPeerId: accountPeerId, peerId: peerId, namespace: namespace, readState: readState)
+        return syncCoreReadStateAnswer(syncCoreReadStateRequest(request)
+        |> map { _ -> SyncCoreReadStateAnswer in .pushed(content: pushed) })
     }
 }
 
@@ -265,9 +267,7 @@ extension AccountStateManager.Impl {
         } else {
             switch request {
             case .push:
-                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, peerId: slot.peerId, addUpdateGroups: { [weak self] groups in
-                    self?.addUpdateGroups(groups)
-                })
+                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId)
             case .validate:
                 signal = syncCorePeerReadValidation(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId, resetEpoch: self.chatListResetEpoch.with { $0 })
             }
