@@ -168,9 +168,25 @@ final class MessageHistoryReadStateTableTests: XCTestCase {
         XCTAssertEqual(operations.updatedPeerReadStateOperations[self.peer] ?? nil, .Validate)
     }
 
-    /// An incoming read older than the local mark, arriving while the chat's top message is outgoing and something is
-    /// unread, recounts the unread messages but keeps the local mark: lowering it lost the user's read (M6's truth
-    /// sessions; the queued push was replaced by a validation that found the server at the older mark).
+    func testStoredTopBelowDialogTopPreservesUncachedUnreadMessages() {
+        for interactive in [true, false] {
+            self.setServerTopUnstored(count: 3)
+            let (state, validate) = self.fixture.transaction { _, _ in
+                self.fixture.readStateTable.applyIncomingMaxReadId(MessageId(peerId: self.peer, namespace: self.namespace, id: 11), incomingStatsInRange: { _, _, _ in (1, false) }, topMessageId: (11, false), interactive: interactive)
+            }
+            XCTAssertEqual(state?.states.first?.1.count, 2)
+            XCTAssertTrue(validate)
+        }
+    }
+
+    func testOutgoingTopDoesNotReadInterveningIncomingMessages() {
+        self.setServerTopUnstored(count: 2)
+        let (state, _) = self.fixture.transaction { _, _ in
+            self.fixture.readStateTable.applyIncomingMaxReadId(MessageId(peerId: self.peer, namespace: self.namespace, id: 11), incomingStatsInRange: { _, _, _ in (1, false) }, topMessageId: (13, true))
+        }
+        XCTAssertEqual(state?.states.first?.1.count, 1)
+    }
+
     func testAnOlderIncomingReadNeverLowersTheLocalMark() {
         self.fixture.transaction { _, _ in
             let _ = self.fixture.readStateTable.resetStates(self.peer, namespaces: [self.namespace: .idBased(maxIncomingReadId: 25, maxOutgoingReadId: 0, maxKnownId: 30, count: 1, markedUnread: false)])
@@ -180,11 +196,11 @@ final class MessageHistoryReadStateTableTests: XCTestCase {
             self.fixture.readStateTable.applyIncomingMaxReadId(MessageId(peerId: self.peer, namespace: self.namespace, id: 23), incomingStatsInRange: { _, _, _ in (0, false) }, topMessageId: (30, true))
         }
 
-        guard case let .idBased(maxIncomingReadId, _, _, count, _)? = state?.states.first(where: { $0.0 == self.namespace })?.1 else {
-            XCTFail("no read state")
-            return
+        XCTAssertNil(state)
+        XCTAssertEqual(self.storedUnreadCount(), 1)
+        let stored = self.fixture.transaction { _, _ in
+            self.fixture.readStateTable.getCombinedState(self.peer)
         }
-        XCTAssertEqual(maxIncomingReadId, 25, "an older incoming read lowered the local mark")
-        XCTAssertEqual(count, 0)
+        XCTAssertEqual(stored?.states.first?.1, .idBased(maxIncomingReadId: 25, maxOutgoingReadId: 0, maxKnownId: 30, count: 1, markedUnread: false))
     }
 }

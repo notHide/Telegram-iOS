@@ -296,7 +296,8 @@ func hidegramPushBroadcastInbox(postbox: Postbox, network: Network, accountPeerI
               state.isTestingEnvironment == intent.test,
               transaction.getPreferencesEntry(key: key)?.get(HidegramReadRoute.Intent.self) == intent,
               case .Push? = transaction.getIncomingReadStateSynchronizationOperation(peerId),
-              transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == namespace })?.1 == readState,
+              case let .idBased(currentMark, _, _, _, false)? = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == namespace })?.1,
+              currentMark == mark,
               HidegramReadRoute.classify(transaction, id: id, thread: nil) == .telegram,
               let channel = transaction.getPeer(peerId) as? TelegramChannel, case .broadcast = channel.info else { return nil }
         return apiInputChannel(channel)
@@ -313,6 +314,13 @@ func hidegramPushBroadcastInbox(postbox: Postbox, network: Network, accountPeerI
             |> castError(MTRpcError.self)
         }
     }
+}
+
+func hidegramValidateBroadcastPush(transaction: Transaction, peerId: PeerId, namespace: MessageId.Namespace, pushed: PeerReadState) -> Bool {
+    guard case .Push(_, true)? = transaction.getIncomingReadStateSynchronizationOperation(peerId),
+          case let .idBased(mark, _, _, _, false) = pushed else { return false }
+    let id = MessageId(peerId: peerId, namespace: namespace, id: mark)
+    return HidegramReadRoute.classify(transaction, id: id, thread: nil) == .telegram
 }
 
 private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, namespace: MessageId.Namespace, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
@@ -376,7 +384,11 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
                     // The server's mark is the pushed one: a local mark that moved past it since (a read over outgoing
                     // messages keeps the count) is pushed again (R-1).
                     if currentReadState.count == namespaceAndReadState.1.count && pushedReadStateCoversLocalMark(local: currentReadState, pushed: namespaceAndReadState.1) {
-                        transaction.confirmSynchronizedIncomingReadState(peerId)
+                        if hidegramValidateBroadcastPush(transaction: transaction, peerId: peerId, namespace: namespace, pushed: namespaceAndReadState.1) {
+                            transaction.setNeedsIncomingReadStateSynchronization(peerId)
+                        } else {
+                            transaction.confirmSynchronizedIncomingReadState(peerId)
+                        }
                         return nil
                     }
                 }

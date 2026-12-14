@@ -346,6 +346,10 @@ extension AccountStateManager.Impl {
                 if let current = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == namespace })?.1, !pushedReadStateCoversLocalMark(local: current, pushed: pushed) {
                     return superseded("the local read state is not the one pushed (\(current) over \(pushed))")
                 }
+                if hidegramValidateBroadcastPush(transaction: transaction, peerId: peerId, namespace: namespace, pushed: pushed) {
+                    transaction.setNeedsIncomingReadStateSynchronization(peerId)
+                    return (.applied, syncCoreStoredReadState(transaction: transaction, peerId: peerId, operation: .Validate))
+                }
                 transaction.confirmSynchronizedIncomingReadState(peerId)
             case let .server(readState, resetEpoch):
                 if chatListResetEpoch.with({ $0 }) != resetEpoch {
