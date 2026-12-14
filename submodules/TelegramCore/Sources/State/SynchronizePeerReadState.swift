@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 internal import TelegramApi
+import MtProtoKit
 import SwiftSignalKit
 
 
@@ -281,8 +282,44 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
     return maybeAppliedReadState
 }
 
-private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
-    return .single(readState)
+// Both synchronizers use this single request boundary. Retry subscriptions
+// re-read the account, peer, pending operation and per-peer local intent.
+func hidegramPushBroadcastInbox(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, namespace: MessageId.Namespace, readState: PeerReadState) -> Signal<Void, MTRpcError> {
+    guard namespace == Namespaces.Message.Cloud, peerId.namespace == Namespaces.Peer.CloudChannel,
+          case let .idBased(mark, _, _, _, false) = readState else { return .single(()) }
+    let id = MessageId(peerId: peerId, namespace: namespace, id: mark)
+    let key = HidegramReadRoute.key(peerId)
+    let intent = HidegramReadRoute.Intent(account: accountPeerId.toInt64(), test: network.context.isTestingEnvironment, through: mark)
+    return postbox.transaction { transaction -> Api.InputChannel? in
+        guard let state = transaction.getState() as? AuthorizedAccountState,
+              accountPeerId.namespace == Namespaces.Peer.CloudUser, state.peerId == accountPeerId,
+              state.isTestingEnvironment == intent.test,
+              transaction.getPreferencesEntry(key: key)?.get(HidegramReadRoute.Intent.self) == intent,
+              case .Push? = transaction.getIncomingReadStateSynchronizationOperation(peerId),
+              transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == namespace })?.1 == readState,
+              HidegramReadRoute.classify(transaction, id: id, thread: nil) == .telegram,
+              let channel = transaction.getPeer(peerId) as? TelegramChannel, case .broadcast = channel.info else { return nil }
+        return apiInputChannel(channel)
+    }
+    |> mapToSignalPromotingError { input -> Signal<Void, MTRpcError> in
+        guard let input else { return .single(()) }
+        return network.request(Api.functions.channels.readHistory(channel: input, maxId: mark))
+        |> mapToSignal { _ -> Signal<Void, MTRpcError> in
+            return postbox.transaction { transaction -> Void in
+                if transaction.getPreferencesEntry(key: key)?.get(HidegramReadRoute.Intent.self) == intent {
+                    transaction.setPreferencesEntry(key: key, value: nil)
+                }
+            }
+            |> castError(MTRpcError.self)
+        }
+    }
+}
+
+private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, namespace: MessageId.Namespace, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
+    let request = hidegramPushBroadcastInbox(postbox: postbox, network: network, accountPeerId: stateManager.accountPeerId, peerId: peerId, namespace: namespace, readState: readState)
+    return readStateRequestRetryingTransientErrors(request, describe: { "channels.readHistory" })
+    |> map { _ in readState }
+    |> castError(PeerReadStateValidationError.self)
 }
 
 /// Whether a push of `pushed` leaves the server at or past `local`'s incoming mark, with the same unread mark (R-1).
@@ -312,7 +349,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
     let pushedState = currentReadState
     |> mapToSignalPromotingError { namespaceAndReadState -> Signal<(MessageId.Namespace, PeerReadState), PeerReadStateValidationError> in
         if let (namespace, readState) = namespaceAndReadState {
-            return pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, readState: readState)
+            return pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, namespace: namespace, readState: readState)
             |> map { updatedReadState -> (MessageId.Namespace, PeerReadState) in
                 return (namespace, updatedReadState)
             }

@@ -101,6 +101,7 @@ func _internal_installInteractiveReadMessagesAction(postbox: Postbox, stateManag
         
         for (_, index) in readMessageIndexByNamespace {
             if let threadId {
+                HidegramReadSync.capture(transaction, id: index.id, thread: threadId)
                 var newCountIsZero = false
                 if var data = transaction.getMessageHistoryThreadInfo(peerId: peerId, threadId: threadId)?.data.get(MessageHistoryThreadData.self) {
                     if index.id.id >= data.maxIncomingReadId {
@@ -141,7 +142,7 @@ func _internal_installInteractiveReadMessagesAction(postbox: Postbox, stateManag
                     }
                     
                     if allTopicsAreRead {
-                        _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: stateManager, index: index)
+                        _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: stateManager, index: index, captureInbox: false)
                     }
                 }
             } else {

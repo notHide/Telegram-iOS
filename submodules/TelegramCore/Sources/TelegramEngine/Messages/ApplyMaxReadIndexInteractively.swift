@@ -44,13 +44,16 @@ func _internal_applyMaxReadMessageIdInteractively(postbox: Postbox, stateManager
     }
 }
 
-func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateManager: AccountStateManager, index: MessageIndex) {
+func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateManager: AccountStateManager, index: MessageIndex, captureInbox: Bool = true) {
     // A channel the account is not a member of has no read state on the server
     // (NonMemberChannelReadState.swift): nothing moves locally and no push is queued.
     guard peerKeepsReadState(transaction.getPeer(index.id.peerId)) else {
         return
     }
     let messageIds = transaction.applyInteractiveReadMaxIndex(index)
+    if captureInbox, let state = transaction.getState() as? AuthorizedAccountState, state.peerId == stateManager.accountPeerId {
+        HidegramReadRoute.localInbox(transaction, id: index.id)
+    }
     
     if let peer = transaction.getPeer(index.id.peerId), peer.isForumOrMonoForum {
         if let combinedPeerReadState = transaction.getCombinedPeerReadState(peer.id), combinedPeerReadState.count == 0 {
@@ -104,6 +107,9 @@ func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateMan
                     
                     if let entry = StoredMessageHistoryThreadInfo(data) {
                         transaction.setMessageHistoryThreadInfo(peerId: index.id.peerId, threadId: item.threadId, info: entry)
+                        if captureInbox, index.id.namespace == Namespaces.Message.Cloud, data.maxIncomingReadId <= index.id.id {
+                            HidegramReadSync.capture(transaction, id: MessageId(peerId: peer.id, namespace: Namespaces.Message.Cloud, id: data.maxIncomingReadId), thread: item.threadId)
+                        }
                     }
                 }
             }
@@ -255,6 +261,7 @@ func _internal_toggleForumThreadUnreadMarkInteractively(transaction: Transaction
             // Kept until the server has it (R-6): it was sent once and forgotten.
             if peer.isForum || peer.isMonoForum {
                 addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id)
+                HidegramReadSync.capture(transaction, id: messageIndex.id, thread: threadId)
             }
         }
     }
@@ -286,6 +293,7 @@ func _internal_markForumThreadAsReadInteractively(transaction: Transaction, netw
         // Kept until the server has it (R-6): it was sent once and forgotten.
         if peer.isForum || peer.isMonoForum {
             addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id)
+            HidegramReadSync.capture(transaction, id: messageIndex.id, thread: threadId)
         }
     }
 }
@@ -323,6 +331,7 @@ func _internal_togglePeerUnreadMarkInteractively(transaction: Transaction, netwo
                 // Kept until the server has it (R-6): it was sent once and forgotten.
                 if peer.isForum || peer.isMonoForum {
                     addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: item.threadId, maxId: messageIndex.id.id)
+                    HidegramReadSync.capture(transaction, id: messageIndex.id, thread: item.threadId)
                 }
             }
         }
@@ -385,6 +394,13 @@ func _internal_readPeerHistoryToTopInteractively(transaction: Transaction, peer:
         }
     }
     let _ = transaction.applyInteractiveReadMaxIndex(readIndex)
+    if readIndex.id.namespace == Namespaces.Message.Cloud {
+        HidegramReadRoute.localInbox(transaction, id: readIndex.id, explicitTop: true)
+    } else if principalNamespace == Namespaces.Message.Cloud,
+              let cloudTop = transaction.getTopPeerMessageIndex(peerId: peer.id, namespace: Namespaces.Message.Cloud),
+              cloudTop <= readIndex {
+        HidegramReadRoute.localInbox(transaction, id: cloudTop.id, explicitTop: true)
+    }
 }
 
 public func clearPeerUnseenPersonalMessagesInteractively(account: Account, peerId: PeerId, threadId: Int64?) -> Signal<Never, NoError> {
