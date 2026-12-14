@@ -278,7 +278,8 @@ final class MessageHistoryReadStateTable: Table {
                 case let .idBased(maxIncomingReadId, maxOutgoingReadId, maxKnownId, count, markedUnread):
                     var readsEverything = false
                     if let topMessageId = topMessageId {
-                        readsEverything = messageId.id == topMessageId.0 || topMessageId.1 || (interactive && messageId.id > topMessageId.0 && messageId.id >= maxKnownId && messageId.id >= maxIncomingReadId)
+                        readsEverything = messageId.id >= maxIncomingReadId && messageId.id >= maxKnownId &&
+                            (messageId.id == topMessageId.0 || (interactive && messageId.id > topMessageId.0))
                     }
                     if maxIncomingReadId < messageId.id || (readsEverything && state.count != 0) || markedUnread {
                         var (deltaCount, holes) = incomingStatsInRange(messageId.namespace, maxIncomingReadId + 1, messageId.id)
@@ -287,6 +288,9 @@ final class MessageHistoryReadStateTable: Table {
                             print("[ReadStateTable] applyMaxReadId after deltaCount: \(deltaCount), holes: \(holes)")
                         }
                         
+                        if let topMessageId, messageId.id == topMessageId.0, messageId.id < maxKnownId {
+                            holes = true
+                        }
                         if readsEverything {
                             if deltaCount != Int(state.count) {
                                 deltaCount = Int(state.count)
@@ -296,8 +300,6 @@ final class MessageHistoryReadStateTable: Table {
                         
                         self.markReadStatesAsUpdated(messageId.peerId, namespaces: states.namespaces)
                         
-                        // Never below the local mark: an older incoming read (here when the top message is outgoing and
-                        // something is unread) recounts, but lowering the mark lost the user's read (TelegramCore's M6).
                         states.namespaces[messageId.namespace] = .idBased(maxIncomingReadId: max(maxIncomingReadId, messageId.id), maxOutgoingReadId: maxOutgoingReadId, maxKnownId: maxKnownId, count: max(0, count - Int32(deltaCount)), markedUnread: false)
                         return (CombinedPeerReadState(states: states.namespaces.map({$0})), holes)
                 }
