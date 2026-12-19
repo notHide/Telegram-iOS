@@ -250,7 +250,7 @@ private class ReplyThreadHistoryContextImpl {
             }
             
             if markMainAsRead {
-                _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: account.stateManager, index: messageIndex, captureInbox: false)
+                _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: account.stateManager, index: messageIndex)
             }
             
             var subPeerId: Api.InputPeer?
@@ -296,9 +296,6 @@ private class ReplyThreadHistoryContextImpl {
             }
 
             let inputPeer = transaction.getPeer(messageIndex.id.peerId).flatMap(apiInputPeer)
-            if messageIndex.id.peerId == peerId {
-                HidegramReadSync.capture(transaction, id: messageIndex.id, thread: threadId)
-            }
             if inputPeer != nil {
                 // Kept until the server has it (R-6): `managedThreadReadPushes` sends it, where this sent it once.
                 addPendingThreadRead(transaction: transaction, peerId: peerId, threadId: threadId, maxId: messageIndex.id.id)

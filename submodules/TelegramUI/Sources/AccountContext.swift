@@ -151,7 +151,6 @@ public final class AccountContextImpl: AccountContext {
     public let tonContext: StarsContext?
     public let walletContext: WalletContext?
     private let walletTonConnectDisposable = MetaDisposable()
-    private let hidegramReads = MetaDisposable()
     private let widgetWalletDisposable = MetaDisposable()
     private let walletTonConnectDecisionDisposable = MetaDisposable()
     private var walletTonConnectState: WalletContext.TonConnectState?
@@ -345,7 +344,6 @@ public final class AccountContextImpl: AccountContext {
         }
         self.fetchManager = FetchManagerImpl(postbox: account.postbox, storeManager: self.downloadedMediaStoreManager)
         if sharedContext.applicationBindings.isMainApp && !temp {
-            self.hidegramReads.set(HidegramReadSync.observe(account: account, foreground: sharedContext.applicationBindings.applicationInForeground))
             self.prefetchManager = PrefetchManagerImpl(sharedContext: sharedContext, account: account, engine: self.engine, fetchManager: self.fetchManager)
             self.wallpaperUploadManager = WallpaperUploadManagerImpl(sharedContext: sharedContext, account: account, presentationData: sharedContext.presentationData)
             self.themeUpdateManager = ThemeUpdateManagerImpl(sharedContext: sharedContext, account: account)
@@ -743,7 +741,6 @@ public final class AccountContextImpl: AccountContext {
             self.account.walletTransferTasksRunning.set(.single(false))
         }
         self.walletTonConnectDisposable.dispose()
-        self.hidegramReads.dispose()
         self.widgetWalletDisposable.dispose()
         if self.walletContext != nil {
             MessageWidgetWalletAvailability.release(accountId: self.account.peerId.id._internalGetInt64Value(), owner: ObjectIdentifier(self))

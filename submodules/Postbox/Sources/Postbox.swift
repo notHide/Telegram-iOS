@@ -514,6 +514,13 @@ public final class Transaction {
         return self.postbox?.peerTable.get(id)
     }
     
+    /// An on-disk mark from before server receipts were enabled. Only a newer read or
+    /// replacement by server state makes this namespace eligible for synchronization.
+    public func hasLegacyReadMark(_ id: PeerId, namespace: MessageId.Namespace) -> Bool {
+        assert(!self.disposed)
+        return self.postbox?.readStateTable.hasLegacyReadMark(id, namespace: namespace) ?? false
+    }
+
     public func getPeerReadStates(_ id: PeerId) -> [(MessageId.Namespace, PeerReadState)]? {
         assert(!self.disposed)
         return self.postbox?.readStateTable.getCombinedState(id)?.states
@@ -6293,47 +6300,5 @@ struct PostboxHoleAdditions {
             }
         }
         return false
-    }
-}
-
-extension Transaction {
-    /// Local only. An interactive read would enqueue work and clear manual marks.
-    /// resetIncomingReadStates would discard pending work.
-    public func applyLocalInboxPosition(_ id: MessageId) {
-        assert(!self.disposed)
-        self.postbox?.applyLocalInboxPosition(id)
-    }
-}
-
-private extension PostboxImpl {
-    func applyLocalInboxPosition(_ id: MessageId) {
-        guard let state = self.readStateTable.getCombinedState(id.peerId)?.states.first(where: { $0.0 == id.namespace })?.1,
-              case let .idBased(previous, outgoing, known, count, marked) = state,
-              previous >= 0, id.id > previous, id.id < Int32.max - 1, known < Int32.max - 1 else {
-            return
-        }
-        let top = max(known, self.messageHistoryTable.topIndexEntry(peerId: id.peerId, namespace: id.namespace)?.id.id ?? 0)
-        // Wait for local history to catch up. Never install a speculative future read.
-        guard id.id <= top else { return }
-        var remaining: Int32 = 0
-        if id.id < top && count > 0 {
-            let (read, _) = self.messageHistoryIndexTable.incomingMessageCountInRange(id.peerId, namespace: id.namespace, minId: previous + 1, maxId: id.id)
-            remaining = max(0, count - Int32(clamping: read))
-            // closest also returns neighboring holes, so test the actual intersection.
-            func missing(_ range: ClosedRange<Int32>) -> Bool {
-                let holes = self.messageHistoryHoleIndexTable.closest(peerId: id.peerId, namespace: id.namespace, space: .everywhere, range: range)
-                return holes.intersects(integersIn: Int(range.lowerBound)...Int(range.upperBound))
-            }
-            if missing((previous + 1)...id.id) {
-                let (newer, _) = self.messageHistoryIndexTable.incomingMessageCountInRange(id.peerId, namespace: id.namespace, minId: id.id + 1, maxId: top)
-                // If both sides have gaps we cannot attribute the missing unread messages yet.
-                if missing((id.id + 1)...top) { return }
-                remaining = min(count, Int32(clamping: newer))
-            }
-        }
-        let updated = PeerReadState.idBased(maxIncomingReadId: id.id, maxOutgoingReadId: outgoing, maxKnownId: known, count: remaining, markedUnread: marked)
-        if let combined = self.readStateTable.resetStates(id.peerId, namespaces: [id.namespace: updated]) {
-            self.currentOperationsByPeerId[id.peerId, default: []].append(.UpdateReadState(id.peerId, combined))
-        }
     }
 }
