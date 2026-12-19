@@ -9,6 +9,8 @@ enum ApplyInteractiveMaxReadIdResult {
 
 private final class InternalPeerReadStates {
     var namespaces: [MessageId.Namespace: PeerReadState]
+    // Older stores could contain local-only marks. Never offer them for automatic upload.
+    var legacyMarks = Set<MessageId.Namespace>()
     
     init(namespaces: [MessageId.Namespace: PeerReadState]) {
         self.namespaces = namespaces
@@ -46,6 +48,7 @@ final class MessageHistoryReadStateTable: Table {
                 var count: Int32 = 0
                 value.read(&count, offset: 0, length: 4)
                 var stateByNamespace: [MessageId.Namespace: PeerReadState] = [:]
+                var legacyMarks = Set<MessageId.Namespace>()
                 for _ in 0 ..< count {
                     var namespaceId: Int32 = 0
                     value.read(&namespaceId, offset: 0, length: 4)
@@ -66,6 +69,9 @@ final class MessageHistoryReadStateTable: Table {
                         
                         var flags: Int32 = 0
                         value.read(&flags, offset: 0, length: 4)
+                        if flags & (1 << 1) == 0 {
+                            legacyMarks.insert(namespaceId)
+                        }
                         let markedUnread = (flags & (1 << 0)) != 0
                         
                         state = .idBased(maxIncomingReadId: maxIncomingReadId, maxOutgoingReadId: maxOutgoingReadId, maxKnownId: maxKnownId, count: count, markedUnread: markedUnread)
@@ -96,6 +102,9 @@ final class MessageHistoryReadStateTable: Table {
                         
                         var flags: Int32 = 0
                         value.read(&flags, offset: 0, length: 4)
+                        if flags & (1 << 1) == 0 {
+                            legacyMarks.insert(namespaceId)
+                        }
                         let markedUnread = (flags & (1 << 0)) != 0
                         
                         state = .indexBased(maxIncomingReadIndex: MessageIndex(id: MessageId(peerId: PeerId(maxIncomingReadIdPeerId), namespace: maxIncomingReadIdNamespace, id: maxIncomingReadIdId), timestamp: maxIncomingReadTimestamp), maxOutgoingReadIndex: MessageIndex(id: MessageId(peerId: PeerId(maxOutgoingReadIdPeerId), namespace: maxOutgoingReadIdNamespace, id: maxOutgoingReadIdId), timestamp: maxOutgoingReadTimestamp), count: count, markedUnread: markedUnread)
@@ -103,6 +112,7 @@ final class MessageHistoryReadStateTable: Table {
                     stateByNamespace[namespaceId] = state
                 }
                 let states = InternalPeerReadStates(namespaces: stateByNamespace)
+                states.legacyMarks = legacyMarks
                 self.cachedPeerReadStates[id] = states
                 return states
             } else {
@@ -112,6 +122,10 @@ final class MessageHistoryReadStateTable: Table {
         }
     }
     
+    func hasLegacyReadMark(_ id: PeerId, namespace: MessageId.Namespace) -> Bool {
+        return self.get(id)?.legacyMarks.contains(namespace) ?? false
+    }
+
     func getCombinedState(_ peerId: PeerId) -> CombinedPeerReadState? {
         if let states = self.get(peerId) {
             return CombinedPeerReadState(states: states.namespaces.map({$0}))
@@ -133,7 +147,7 @@ final class MessageHistoryReadStateTable: Table {
         if let states = self.get(peerId) {
             var updated = false
             for (namespace, state) in namespaces {
-                if states.namespaces[namespace] == nil || states.namespaces[namespace]! != state {
+                if states.legacyMarks.remove(namespace) != nil || states.namespaces[namespace] != state {
                     self.markReadStatesAsUpdated(peerId, namespaces: states.namespaces)
                     updated = true
                 }
@@ -300,6 +314,9 @@ final class MessageHistoryReadStateTable: Table {
                         
                         self.markReadStatesAsUpdated(messageId.peerId, namespaces: states.namespaces)
                         
+                        if messageId.id > maxIncomingReadId {
+                            states.legacyMarks.remove(messageId.namespace)
+                        }
                         states.namespaces[messageId.namespace] = .idBased(maxIncomingReadId: max(maxIncomingReadId, messageId.id), maxOutgoingReadId: maxOutgoingReadId, maxKnownId: maxKnownId, count: max(0, count - Int32(deltaCount)), markedUnread: false)
                         return (CombinedPeerReadState(states: states.namespaces.map({$0})), holes)
                 }
@@ -341,6 +358,9 @@ final class MessageHistoryReadStateTable: Table {
                         
                         self.markReadStatesAsUpdated(messageIndex.id.peerId, namespaces: states.namespaces)
                         
+                        if messageIndex > maxIncomingReadIndex {
+                            states.legacyMarks.remove(messageIndex.id.namespace)
+                        }
                         states.namespaces[messageIndex.id.namespace] = .indexBased(maxIncomingReadIndex: messageIndex, maxOutgoingReadIndex: maxOutgoingReadIndex, count: max(0, count - Int32(deltaCount)), markedUnread: false)
                         return (CombinedPeerReadState(states: states.namespaces.map({$0})), holes, messageIds)
                     }
@@ -545,7 +565,7 @@ final class MessageHistoryReadStateTable: Table {
                                 sharedBuffer.write(&maxOutgoingReadId, offset: 0, length: 4)
                                 sharedBuffer.write(&maxKnownId, offset: 0, length: 4)
                                 sharedBuffer.write(&count, offset: 0, length: 4)
-                                var flags: Int32 = 0
+                                var flags: Int32 = states.legacyMarks.contains(namespace) ? 0 : (1 << 1)
                                 if markedUnread {
                                     flags |= (1 << 0)
                                 }
@@ -576,7 +596,7 @@ final class MessageHistoryReadStateTable: Table {
                             
                                 sharedBuffer.write(&count, offset: 0, length: 4)
                             
-                                var flags: Int32 = 0
+                                var flags: Int32 = states.legacyMarks.contains(namespace) ? 0 : (1 << 1)
                                 if markedUnread {
                                     flags |= 1 << 0
                                 }

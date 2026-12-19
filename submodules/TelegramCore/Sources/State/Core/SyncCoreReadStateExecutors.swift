@@ -54,7 +54,7 @@ func syncCoreLocalReadState(transaction: Transaction, peerId: PeerId) -> (Messag
         return nil
     }
     for (namespace, readState) in readStates {
-        if namespace == Namespaces.Message.Cloud || namespace == Namespaces.Message.SecretIncoming {
+        if (namespace == Namespaces.Message.Cloud || namespace == Namespaces.Message.SecretIncoming), !transaction.hasLegacyReadMark(peerId, namespace: namespace) {
             return (namespace, readState)
         }
     }
@@ -127,7 +127,7 @@ private func syncCoreReadStateAnswer(_ signal: Signal<SyncCoreReadStateAnswer, S
 private let syncCoreReadStatePeerNotStored = SyncCoreRequestError.definite(code: 0, description: "the peer is not stored")
 
 /// A chat's push: its local read state, read now, sent once.
-private func syncCorePeerReadPush(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId) -> Signal<SyncCoreReadStateAnswer, NoError> {
+private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: PeerId, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
     return postbox.transaction { transaction -> (Peer?, (MessageId.Namespace, PeerReadState)?) in
         return (transaction.getPeer(peerId), syncCoreLocalReadState(transaction: transaction, peerId: peerId))
     }
@@ -139,9 +139,60 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, accountPee
             return .single(.pushed(content: SyncCoreReadStateAnswerBox(.nothing)))
         }
         let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))
-        let request = hidegramPushBroadcastInbox(postbox: postbox, network: network, accountPeerId: accountPeerId, peerId: peerId, namespace: namespace, readState: readState)
-        return syncCoreReadStateAnswer(syncCoreReadStateRequest(request)
-        |> map { _ -> SyncCoreReadStateAnswer in .pushed(content: pushed) })
+        let sent: Signal<Void, SyncCoreRequestError>
+        if peerId.namespace == Namespaces.Peer.SecretChat {
+            // A read date of zero (nothing read yet, or a push no read accompanied) is not one the server takes
+            // (MAX_DATE_INVALID): nothing to send, as on the old path.
+            guard case let .indexBased(maxIncomingReadIndex, _, _, _) = readState, maxIncomingReadIndex.timestamp > 0 else {
+                return .single(.pushed(content: pushed))
+            }
+            guard let inputPeer = apiInputSecretChat(peer) else {
+                return .single(.failed(error: .transient))
+            }
+            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readEncryptedHistory(peer: inputPeer, maxDate: maxIncomingReadIndex.timestamp)))
+            |> map { _ -> Void in
+                return Void()
+            }
+        } else {
+            guard case let .idBased(maxIncomingReadId, _, _, _, markedUnread) = readState else {
+                return .single(.pushed(content: pushed))
+            }
+            guard let inputPeer = apiInputPeer(peer) else {
+                return .single(.failed(error: .transient))
+            }
+            let read: Signal<Void, SyncCoreRequestError>
+            switch inputPeer {
+            case let .inputPeerChannel(inputPeerChannelData):
+                read = syncCoreReadStateRequest(network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: inputPeerChannelData.channelId, accessHash: inputPeerChannelData.accessHash)), maxId: maxIncomingReadId)))
+                |> map { _ -> Void in
+                    return Void()
+                }
+            default:
+                read = syncCoreReadStateRequest(network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId)))
+                |> map { result -> Void in
+                    switch result {
+                    case let .affectedMessages(affectedMessagesData):
+                        addUpdateGroups([.updatePts(pts: affectedMessagesData.pts, ptsCount: affectedMessagesData.ptsCount)])
+                    }
+                    return Void()
+                }
+            }
+            if markedUnread {
+                sent = read
+                |> mapToSignal { _ -> Signal<Void, SyncCoreRequestError> in
+                    return syncCoreReadStateRequest(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))))
+                    |> map { _ -> Void in
+                        return Void()
+                    }
+                }
+            } else {
+                sent = read
+            }
+        }
+        return syncCoreReadStateAnswer(sent
+        |> map { _ -> SyncCoreReadStateAnswer in
+            return .pushed(content: pushed)
+        })
     }
 }
 
@@ -228,7 +279,39 @@ private enum SyncCoreThreadReadRequest {
 /// `messages.readDiscussion` otherwise (`PendingThreadReads.swift`). A chat or sub-peer that is not stored or cannot be
 /// named is a definite answer (the old path drops it, logged).
 private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId: PeerId, threadId: Int64, maxId: Int32) -> Signal<SyncCoreReadStateAnswer, NoError> {
-    return .single(.pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId))))
+    return postbox.transaction { transaction -> SyncCoreThreadReadRequest? in
+        guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
+            return nil
+        }
+        if peer.isMonoForum {
+            guard let subPeer = transaction.getPeer(PeerId(threadId)).flatMap(apiInputPeer) else {
+                return nil
+            }
+            return .savedHistory(inputPeer, subPeer)
+        }
+        return .discussion(inputPeer)
+    }
+    |> mapToSignal { request -> Signal<SyncCoreReadStateAnswer, NoError> in
+        let sent: Signal<Void, SyncCoreRequestError>
+        switch request {
+        case nil:
+            return .single(.failed(error: .definite(code: 0, description: "the chat or its sub-peer is not stored or cannot be named")))
+        case let .discussion(inputPeer)?:
+            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: maxId)))
+            |> map { _ -> Void in
+                return Void()
+            }
+        case let .savedHistory(inputPeer, subPeer)?:
+            sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: maxId)))
+            |> map { _ -> Void in
+                return Void()
+            }
+        }
+        return syncCoreReadStateAnswer(sent
+        |> map { _ -> SyncCoreReadStateAnswer in
+            return .pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId)))
+        })
+    }
 }
 
 /// The thread's queued read mark (`PreferencesKeys.pendingThreadReads`), nil when none is queued.
@@ -267,7 +350,9 @@ extension AccountStateManager.Impl {
         } else {
             switch request {
             case .push:
-                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId)
+                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, peerId: slot.peerId, addUpdateGroups: { [weak self] groups in
+                    self?.addUpdateGroups(groups)
+                })
             case .validate:
                 signal = syncCorePeerReadValidation(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId, resetEpoch: self.chatListResetEpoch.with { $0 })
             }
@@ -346,7 +431,11 @@ extension AccountStateManager.Impl {
                 if let current = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == namespace })?.1, !pushedReadStateCoversLocalMark(local: current, pushed: pushed) {
                     return superseded("the local read state is not the one pushed (\(current) over \(pushed))")
                 }
-                if hidegramValidateBroadcastPush(transaction: transaction, peerId: peerId, namespace: namespace, pushed: pushed) {
+                // A push queued to sync after it (`thenSync`: a writer that kept the local mark over an answer it could not
+                // vouch for, the account reset among them) is validated once the server has it, as the old path's
+                // synchronizer does (`pushPeerReadState`, then `validatePeerReadState`): the validation goes back to the
+                // machine as the store's operation (`testAPushQueuedToSyncAfterItIsValidatedOnceItCommits`).
+                if case .Push(_, true)? = transaction.getIncomingReadStateSynchronizationOperation(peerId) {
                     transaction.setNeedsIncomingReadStateSynchronization(peerId)
                     return (.applied, syncCoreStoredReadState(transaction: transaction, peerId: peerId, operation: .Validate))
                 }
@@ -372,7 +461,7 @@ extension AccountStateManager.Impl {
                     }
                 }
                 let localReadState = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == Namespaces.Message.Cloud })?.1
-                if let kept = readStateKeepingLocalMark(local: localReadState, server: updatedReadState) {
+                if !transaction.hasLegacyReadMark(peerId, namespace: Namespaces.Message.Cloud), let kept = readStateKeepingLocalMark(local: localReadState, server: updatedReadState) {
                     resetIncomingReadStates(transaction: transaction, [peerId: [Namespaces.Message.Cloud: kept]], pushingLocalMarksOf: [peerId], keepingValidation: false)
                 } else {
                     transaction.resetIncomingReadStates([peerId: [Namespaces.Message.Cloud: updatedReadState]])

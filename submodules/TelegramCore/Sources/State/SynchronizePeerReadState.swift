@@ -1,7 +1,6 @@
 import Foundation
 import Postbox
 internal import TelegramApi
-import MtProtoKit
 import SwiftSignalKit
 
 
@@ -262,7 +261,7 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
             // A local mark ahead of the server's is kept and pushed (R-2, R-3); this asked to be run again at once,
             // and found the server behind again until something else pushed.
             let localReadState = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == Namespaces.Message.Cloud })?.1
-            if let kept = readStateKeepingLocalMark(local: localReadState, server: updatedReadState) {
+            if !transaction.hasLegacyReadMark(peerId, namespace: Namespaces.Message.Cloud), let kept = readStateKeepingLocalMark(local: localReadState, server: updatedReadState) {
                 Logger.shared.log("SynchronizePeerReadStates", "\(peerId): validation found the local read mark ahead of the server's (\(String(describing: localReadState)) over \(updatedReadState)); kept, and pushed")
                 resetIncomingReadStates(transaction: transaction, [peerId: [Namespaces.Message.Cloud: kept]], pushingLocalMarksOf: [peerId], keepingValidation: false)
                 return nil
@@ -282,52 +281,109 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
     return maybeAppliedReadState
 }
 
-// Both synchronizers use this single request boundary. Retry subscriptions
-// re-read the account, peer, pending operation and per-peer local intent.
-func hidegramPushBroadcastInbox(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, namespace: MessageId.Namespace, readState: PeerReadState) -> Signal<Void, MTRpcError> {
-    guard namespace == Namespaces.Message.Cloud, peerId.namespace == Namespaces.Peer.CloudChannel,
-          case let .idBased(mark, _, _, _, false) = readState else { return .single(()) }
-    let id = MessageId(peerId: peerId, namespace: namespace, id: mark)
-    let key = HidegramReadRoute.key(peerId)
-    let intent = HidegramReadRoute.Intent(account: accountPeerId.toInt64(), test: network.context.isTestingEnvironment, through: mark)
-    return postbox.transaction { transaction -> Api.InputChannel? in
-        guard let state = transaction.getState() as? AuthorizedAccountState,
-              accountPeerId.namespace == Namespaces.Peer.CloudUser, state.peerId == accountPeerId,
-              state.isTestingEnvironment == intent.test,
-              transaction.getPreferencesEntry(key: key)?.get(HidegramReadRoute.Intent.self) == intent,
-              case .Push? = transaction.getIncomingReadStateSynchronizationOperation(peerId),
-              case let .idBased(currentMark, _, _, _, false)? = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == namespace })?.1,
-              currentMark == mark,
-              HidegramReadRoute.classify(transaction, id: id, thread: nil) == .telegram,
-              let channel = transaction.getPeer(peerId) as? TelegramChannel, case .broadcast = channel.info else { return nil }
-        return apiInputChannel(channel)
-    }
-    |> mapToSignalPromotingError { input -> Signal<Void, MTRpcError> in
-        guard let input else { return .single(()) }
-        return network.request(Api.functions.channels.readHistory(channel: input, maxId: mark))
-        |> mapToSignal { _ -> Signal<Void, MTRpcError> in
-            return postbox.transaction { transaction -> Void in
-                if transaction.getPreferencesEntry(key: key)?.get(HidegramReadRoute.Intent.self) == intent {
-                    transaction.setPreferencesEntry(key: key, value: nil)
+private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
+    if peerId.namespace == Namespaces.Peer.SecretChat {
+        // Decide whether a request is needed before looking the peer up: inputSecretChat fails
+        // with .retry when the peer is not a TelegramSecretChat, which would respin an operation
+        // that has already been decided against. (A peer that is not stored ends it, R-5.)
+        guard case let .indexBased(maxIncomingReadIndex, _, _, _) = readState else {
+            return .single(readState)
+        }
+        // The marker is still at MessageIndex.lowerBound while nothing has been read, and
+        // several paths schedule a push without moving it - marking the chat unread, or a
+        // bare .Push that no read state change accompanied. Its zero date is not one the
+        // server accepts: it answers MAX_DATE_INVALID, and there is nothing to report.
+        if maxIncomingReadIndex.timestamp <= 0 {
+            return .single(readState)
+        }
+        return inputSecretChat(postbox: postbox, peerId: peerId)
+        |> mapToSignal { inputPeer -> Signal<PeerReadState, PeerReadStateValidationError> in
+            guard let inputPeer = inputPeer else {
+                return .single(readState)
+            }
+            // A rejected push must not be retried: the operation is only cleared once it
+            // succeeds, so a permanent rejection would loop without end. (The cloud branches
+            // below ask a transient error again and end on a definite answer, R-1.)
+            return network.request(Api.functions.messages.readEncryptedHistory(peer: inputPeer, maxDate: maxIncomingReadIndex.timestamp))
+            |> `catch` { _ -> Signal<Api.Bool, NoError> in
+                return .complete()
+            }
+            |> mapToSignal { _ -> Signal<PeerReadState, NoError> in
+                return .complete()
+            }
+            |> castError(PeerReadStateValidationError.self)
+            |> then(Signal<PeerReadState, PeerReadStateValidationError>.single(readState))
+        }
+    } else {
+        return inputPeer(postbox: postbox, peerId: peerId)
+        |> mapToSignal { inputPeer -> Signal<PeerReadState, PeerReadStateValidationError> in
+            guard let inputPeer = inputPeer else {
+                return .single(readState)
+            }
+            switch inputPeer {
+            case let .inputPeerChannel(inputPeerChannelData):
+                let (channelId, accessHash) = (inputPeerChannelData.channelId, inputPeerChannelData.accessHash)
+                switch readState {
+                case let .idBased(maxIncomingReadId, _, _, _, markedUnread):
+                    // A transient error is asked again with the backoff; a definite answer ends the push, logged (R-1).
+                    var pushSignal: Signal<Void, NoError> = readStateRequestRetryingTransientErrors(network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: channelId, accessHash: accessHash)), maxId: maxIncomingReadId)), describe: { "\(peerId): channels.readHistory(\(maxIncomingReadId))" })
+                    |> mapToSignal { _ -> Signal<Void, NoError> in
+                        return .complete()
+                    }
+                    if markedUnread {
+                        pushSignal = pushSignal
+                        |> then(readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))), describe: { "\(peerId): markDialogUnread" })
+                        |> mapToSignal { _ -> Signal<Void, NoError> in
+                            return .complete()
+                        })
+                    }
+                    return pushSignal
+                    |> mapError { _ -> PeerReadStateValidationError in
+                    }
+                    |> mapToSignal { _ -> Signal<PeerReadState, PeerReadStateValidationError> in
+                        return .complete()
+                    }
+                    |> then(Signal<PeerReadState, PeerReadStateValidationError>.single(readState))
+                case .indexBased:
+                    return .single(readState)
+                }
+            default:
+                switch readState {
+                case let .idBased(maxIncomingReadId, _, _, _, markedUnread):
+                    // A transient error is asked again with the backoff; a definite answer ends the push, logged (R-1).
+                    var pushSignal: Signal<Void, NoError> = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId)), describe: { "\(peerId): messages.readHistory(\(maxIncomingReadId))" })
+                    |> mapToSignal { result -> Signal<Void, NoError> in
+                        if let result = result {
+                            switch result {
+                                case let .affectedMessages(affectedMessagesData):
+                                    let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
+                                    stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
+                            }
+                        }
+                        return .complete()
+                    }
+
+                    if markedUnread {
+                        pushSignal = pushSignal
+                        |> then(readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))), describe: { "\(peerId): markDialogUnread" })
+                        |> mapToSignal { _ -> Signal<Void, NoError> in
+                            return .complete()
+                        })
+                    }
+
+                    return pushSignal
+                    |> mapError { _ -> PeerReadStateValidationError in
+                    }
+                    |> mapToSignal { _ -> Signal<PeerReadState, PeerReadStateValidationError> in
+                        return .complete()
+                    }
+                    |> then(Signal<PeerReadState, PeerReadStateValidationError>.single(readState))
+                case .indexBased:
+                    return .single(readState)
                 }
             }
-            |> castError(MTRpcError.self)
         }
     }
-}
-
-func hidegramValidateBroadcastPush(transaction: Transaction, peerId: PeerId, namespace: MessageId.Namespace, pushed: PeerReadState) -> Bool {
-    guard case .Push(_, true)? = transaction.getIncomingReadStateSynchronizationOperation(peerId),
-          case let .idBased(mark, _, _, _, false) = pushed else { return false }
-    let id = MessageId(peerId: peerId, namespace: namespace, id: mark)
-    return HidegramReadRoute.classify(transaction, id: id, thread: nil) == .telegram
-}
-
-private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, namespace: MessageId.Namespace, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
-    let request = hidegramPushBroadcastInbox(postbox: postbox, network: network, accountPeerId: stateManager.accountPeerId, peerId: peerId, namespace: namespace, readState: readState)
-    return readStateRequestRetryingTransientErrors(request, describe: { "channels.readHistory" })
-    |> map { _ in readState }
-    |> castError(PeerReadStateValidationError.self)
 }
 
 /// Whether a push of `pushed` leaves the server at or past `local`'s incoming mark, with the same unread mark (R-1).
@@ -346,7 +402,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
     let currentReadState = postbox.transaction { transaction -> (MessageId.Namespace, PeerReadState)? in
         if let readStates = transaction.getPeerReadStates(peerId) {
             for (namespace, readState) in readStates {
-                if namespace == Namespaces.Message.Cloud || namespace == Namespaces.Message.SecretIncoming {
+                if (namespace == Namespaces.Message.Cloud || namespace == Namespaces.Message.SecretIncoming), !transaction.hasLegacyReadMark(peerId, namespace: namespace) {
                     return (namespace, readState)
                 }
             }
@@ -357,7 +413,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
     let pushedState = currentReadState
     |> mapToSignalPromotingError { namespaceAndReadState -> Signal<(MessageId.Namespace, PeerReadState), PeerReadStateValidationError> in
         if let (namespace, readState) = namespaceAndReadState {
-            return pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, namespace: namespace, readState: readState)
+            return pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, readState: readState)
             |> map { updatedReadState -> (MessageId.Namespace, PeerReadState) in
                 return (namespace, updatedReadState)
             }
@@ -384,11 +440,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
                     // The server's mark is the pushed one: a local mark that moved past it since (a read over outgoing
                     // messages keeps the count) is pushed again (R-1).
                     if currentReadState.count == namespaceAndReadState.1.count && pushedReadStateCoversLocalMark(local: currentReadState, pushed: namespaceAndReadState.1) {
-                        if hidegramValidateBroadcastPush(transaction: transaction, peerId: peerId, namespace: namespace, pushed: namespaceAndReadState.1) {
-                            transaction.setNeedsIncomingReadStateSynchronization(peerId)
-                        } else {
-                            transaction.confirmSynchronizedIncomingReadState(peerId)
-                        }
+                        transaction.confirmSynchronizedIncomingReadState(peerId)
                         return nil
                     }
                 }
@@ -430,8 +482,9 @@ func synchronizePeerReadState(network: Network, postbox: Postbox, stateManager: 
         var signal: Signal<Never, PeerReadStateValidationError> = .complete()
         if push {
             signal = signal
-            |> then(pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, willValidate: false))
-        } else if validate {
+            |> then(pushPeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId, willValidate: validate))
+        }
+        if validate {
             signal = signal
             |> then(validatePeerReadState(network: network, postbox: postbox, stateManager: stateManager, peerId: peerId))
         }

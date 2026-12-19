@@ -1,6 +1,5 @@
 import Foundation
 import UIKit
-import UniformTypeIdentifiers
 import Display
 import SwiftSignalKit
 import TelegramCore
@@ -24,7 +23,6 @@ public enum AutomaticSaveIncomingPeerType {
 }
 
 private final class DataAndStorageControllerArguments {
-    var openReadSync: (() -> Void)?
     let openStorageUsage: () -> Void
     let openNetworkUsage: () -> Void
     let openProxy: () -> Void
@@ -99,7 +97,6 @@ public enum DataAndStorageEntryTag: ItemListItemTag, Equatable {
 }
 
 private enum DataAndStorageEntry: ItemListNodeEntry {
-    case readSync
     case storageUsage(PresentationTheme, String, String)
     case networkUsage(PresentationTheme, String, String)
     case automaticDownloadHeader(PresentationTheme, String)
@@ -132,7 +129,7 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
     
     var section: ItemListSectionId {
         switch self {
-            case .storageUsage, .networkUsage, .readSync:
+            case .storageUsage, .networkUsage:
                 return DataAndStorageSection.usage.rawValue
             case .automaticDownloadHeader, .automaticDownloadCellular, .automaticDownloadWifi, .automaticDownloadReset:
                 return DataAndStorageSection.autoDownload.rawValue
@@ -151,8 +148,6 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
     
     var stableId: Int32 {
         switch self {
-            case .readSync:
-                return -1
             case .storageUsage:
                 return 0
             case .networkUsage:
@@ -202,9 +197,6 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
     
     static func ==(lhs: DataAndStorageEntry, rhs: DataAndStorageEntry) -> Bool {
         switch lhs {
-            case .readSync:
-                if case .readSync = rhs { return true }
-                return false
             case let .storageUsage(lhsTheme, lhsText, lhsValue):
                 if case let .storageUsage(rhsTheme, rhsText, rhsValue) = rhs, lhsTheme === rhsTheme, lhsText == rhsText, lhsValue == rhsValue {
                     return true
@@ -347,10 +339,6 @@ private enum DataAndStorageEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! DataAndStorageControllerArguments
         switch self {
-            case .readSync:
-                return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Hidegram Read Sync", label: "iCloud Drive", sectionId: self.section, style: .blocks, action: {
-                    arguments.openReadSync?()
-                })
             case let .storageUsage(_, text, value):
                 return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: PresentationResourcesSettings.storageUsage, title: text, label: value, sectionId: self.section, style: .blocks, minimumLabelSpacing: 6.0, action: {
                     arguments.openStorageUsage()
@@ -592,7 +580,6 @@ private func autosaveLabelAndValue(presentationData: PresentationData, settings:
 private func dataAndStorageControllerEntries(context: AccountContext, state: DataAndStorageControllerState, data: DataAndStorageData, presentationData: PresentationData, contentSettingsConfiguration: ContentSettingsConfiguration?, networkUsage: Int64, storageUsage: Int64, mediaAutoSaveSettings: MediaAutoSaveSettings, autosaveExceptionPeers: [EnginePeer.Id: EnginePeer?], mediaSettings: MediaDisplaySettings, showSensitiveContentSetting: Bool, hasCellular: Bool) -> [DataAndStorageEntry] {
     var entries: [DataAndStorageEntry] = []
     
-    entries.append(.readSync)
     entries.append(.storageUsage(presentationData.theme, presentationData.strings.ChatSettings_Cache, dataSizeString(storageUsage, compact: true, formatting: DataSizeStringFormatting(presentationData: presentationData))))
     entries.append(.networkUsage(presentationData.theme, presentationData.strings.NetworkUsageSettings_Title, dataSizeString(networkUsage, compact: true, formatting: DataSizeStringFormatting(presentationData: presentationData))))
     
@@ -944,8 +931,6 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
     }
     
     let controller = ItemListController(context: context, state: signal)
-    let readPicker = HidegramFolderPicker(context: context, controller: controller)
-    arguments.openReadSync = { readPicker.show() }
     pushControllerImpl = { [weak controller] c in
         if let controller = controller {
             (controller.navigationController as? NavigationController)?.pushViewController(c)
@@ -978,56 +963,4 @@ public func dataAndStorageController(context: AccountContext, focusOnItemTag: Da
     }
     
     return controller
-}
-
-private final class HidegramFolderPicker: NSObject, UIDocumentPickerDelegate {
-    private let context: AccountContext
-    private weak var controller: UIViewController?
-
-    init(context: AccountContext, controller: UIViewController) {
-        self.context = context
-        self.controller = controller
-        super.init()
-    }
-
-    private func present(_ content: UIViewController) {
-        guard var parent = self.controller?.viewIfLoaded?.window?.rootViewController else { return }
-        while let next = parent.presentedViewController, !next.isBeingDismissed { parent = next }
-        if let transition = parent.transitionCoordinator {
-            transition.animate(alongsideTransition: nil, completion: { [weak self] _ in
-                DispatchQueue.main.async { self?.present(content) }
-            })
-        } else {
-            parent.present(content, animated: true)
-        }
-    }
-
-    func show() {
-        HidegramReadSync.inspect(account: self.context.account) { [weak self] status, connected in
-            guard let self else { return }
-            let alert = UIAlertController(title: "Hidegram Read Sync", message: status + "\n\n" + HidegramReadSync.consent, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Choose Folder…", style: .default) { [weak self] _ in
-                let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
-                picker.delegate = self
-                self?.present(picker)
-            })
-            if connected {
-                alert.addAction(UIAlertAction(title: "Disconnect", style: .destructive) { [weak self] _ in self?.setFolder(nil) })
-            }
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            self.present(alert)
-        }
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        if let folder = urls.first { self.setFolder(folder) }
-    }
-
-    private func setFolder(_ folder: URL?) {
-        HidegramReadSync.configure(account: self.context.account, folder: folder) { [weak self] text in
-            let alert = UIAlertController(title: "Hidegram Read Sync", message: text, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .default))
-            self?.present(alert)
-        }
-    }
 }
