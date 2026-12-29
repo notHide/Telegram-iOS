@@ -25,7 +25,6 @@ import QrCodeUI
 import InstantPageUI
 import InstantPageCache
 import LocalAuth
-import OpenInExternalAppUI
 import UndoUI
 import AvatarNode
 import OverlayStatusController
@@ -777,9 +776,30 @@ public final class WebAppController: ViewController, AttachmentContainable {
             self.downloadArguments = nil
         }
         
+        private var handledLinkTouchTimestamp: Double?
+        
+        // `.linkActivated` also covers the redirects that follow a click, so each touch counts for one link only.
+        private func isTappedExternalLink(_ navigationAction: WKNavigationAction) -> Bool {
+            guard navigationAction.navigationType == .linkActivated, navigationAction.targetFrame?.isMainFrame == true else {
+                return false
+            }
+            guard let touchTimestamp = self.webView?.lastTouchTimestamp, touchTimestamp != self.handledLinkTouchTimestamp, CACurrentMediaTime() < touchTimestamp + 10.0 else {
+                return false
+            }
+            self.handledLinkTouchTimestamp = touchTimestamp
+            
+            guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), let host = url.host?.lowercased() else {
+                return false
+            }
+            return host != navigationAction.sourceFrame.securityOrigin.host.lowercased()
+        }
+        
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             if let url = navigationAction.request.url?.absoluteString {
                 if isTelegramMeLink(url) || isTelegraPhLink(url) {
+                    decisionHandler(.cancel)
+                    self.controller?.openUrl(url, true, false, {})
+                } else if self.isTappedExternalLink(navigationAction) {
                     decisionHandler(.cancel)
                     self.controller?.openUrl(url, true, false, {})
                 } else {
@@ -1465,68 +1485,9 @@ public final class WebAppController: ViewController, AttachmentContainable {
                         return
                     }
                     
-                    let tryInstantView = json["try_instant_view"] as? Bool ?? false
-                    let tryBrowser = json["try_browser"] as? String
-                    
                     if let lastTouchTimestamp = self.webView?.lastTouchTimestamp, currentTimestamp < lastTouchTimestamp + 10.0 {
                         self.webView?.lastTouchTimestamp = nil
-                        if tryInstantView {
-                            let _ = (resolveInstantViewUrl(account: self.context.account, url: url)
-                            |> mapToSignal { result -> Signal<ResolvedUrl, NoError> in
-                                guard case let .result(result) = result else {
-                                    return .complete()
-                                }
-                                return .single(result)
-                            }
-                            |> deliverOnMainQueue).start(next: { [weak self] result in
-                                guard let strongSelf = self else {
-                                    return
-                                }
-                                switch result {
-                                case let .instantView(webPage, anchor):
-                                    let controller = strongSelf.context.sharedContext.makeInstantPageController(context: strongSelf.context, webPage: webPage, anchor: anchor, sourceLocation: InstantPageSourceLocation(userLocation: .other, peerType: .otherPrivate))
-                                    strongSelf.controller?.getNavigationController()?.pushViewController(controller)
-                                default:
-                                    strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: url, forceExternal: true, presentationData: strongSelf.context.sharedContext.currentPresentationData.with { $0 }, navigationController: nil, dismissInput: {})
-                                }
-                            })
-                        } else {
-                            var url = url
-                            if let tryBrowser {
-                                let openInOptions = availableOpenInOptions(context: self.context, item: .url(url: url))
-                                var matchingOption: OpenInOption?
-                                for option in openInOptions {
-                                    if case .other = option.application {
-                                        switch tryBrowser {
-                                        case "safari":
-                                            break
-                                        case "chrome":
-                                            if option.identifier == "chrome" {
-                                                matchingOption = option
-                                                break
-                                            }
-                                        case "firefox":
-                                            if ["firefox", "firefoxFocus"].contains(option.identifier) {
-                                                matchingOption = option
-                                                break
-                                            }
-                                        case "opera":
-                                            if ["operaMini", "operaTouch"].contains(option.identifier) {
-                                                matchingOption = option
-                                                break
-                                            }
-                                        default:
-                                            break
-                                        }
-                                    }
-                                }
-                                if let matchingOption, case let .openUrl(newUrl) = matchingOption.action() {
-                                    url = newUrl
-                                }
-                            }
-
-                            self.context.sharedContext.openExternalUrl(context: self.context, urlContext: .generic, url: url, forceExternal: true, presentationData: self.context.sharedContext.currentPresentationData.with { $0 }, navigationController: nil, dismissInput: {})
-                        }
+                        self.context.sharedContext.openExternalUrl(context: self.context, urlContext: .generic, url: url, forceExternal: true, presentationData: self.context.sharedContext.currentPresentationData.with { $0 }, navigationController: nil, dismissInput: {})
                     }
                 }
             case "web_app_setup_back_button":

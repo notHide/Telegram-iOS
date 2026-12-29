@@ -32,7 +32,6 @@ import TelegramNotices
 import GameUI
 import ScreenCaptureDetection
 import GalleryUI
-import OpenInExternalAppUI
 import LegacyUI
 import InstantPageUI
 import LocationUI
@@ -1775,11 +1774,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     openUrl: { [weak self] url, concealed, forceExternal in
                         if let self {
                             self.openUrl(url, concealed: concealed, forceExternal: forceExternal, message: nil)
-                        }
-                    },
-                    openUrlIn: { [weak self] url in
-                        if let self {
-                            self.openUrlIn(url)
                         }
                     },
                     openPeerMention: { [weak self] mention in
@@ -3583,7 +3577,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             let forceExternal = urlData.external ?? false
             // The visit's action begins once the link opens: after its "Open Link" prompt, if any, so a cancel sends nothing.
             let confirmed: (() -> Void)? = message.map { message in { [weak self] in
-                let action: EngineFeedAction = isTelegraPhLink(url) ? .openInstantView : .openLink(isTelegramMeLink(url) || url.hasPrefix("tg:") ? .inApp : .external)
+                let action: EngineFeedAction = .openLink(isTelegramMeLink(url) || url.hasPrefix("tg:") ? .inApp : .external)
                 self?.chatDisplayNode.historyNode.beginFeedVisitAction(action, messageId: message.id)
             } }
             
@@ -3601,68 +3595,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             if let performOpenURL = strongSelf.performOpenURL {
                 if !urlData.forceConcealed { confirmed?(); performOpenURL(message, url, progress) } // a link that must be confirmed (a widget's) gets no preview fetched here
             } else {
-                strongSelf.openUrl(url, concealed: concealed, forceConcealed: urlData.forceConcealed, forceExternal: forceExternal, skipConcealedAlert: skipConcealedAlert, message: message, allowInlineWebpageResolution: urlData.allowInlineWebpageResolution, progress: progress, fullUrl: urlData.fullUrl, alertDisplayUpdated: urlData.alertDisplayUpdated, confirmed: confirmed)
+                strongSelf.openUrl(url, concealed: concealed, forceConcealed: urlData.forceConcealed, forceExternal: forceExternal, skipConcealedAlert: skipConcealedAlert, message: message, progress: progress, fullUrl: urlData.fullUrl, alertDisplayUpdated: urlData.alertDisplayUpdated, confirmed: confirmed)
             }
         }, openExternalInstantPage: { [weak self] instantPage in
             guard let self else {
                 return
             }
-            let _ = (webpagePreviewWithProgress(account: self.context.account, urls: [instantPage.url], webpageId: instantPage.webpageId)
-            |> deliverOnMainQueue).startStandalone(next: { [weak self] result in
-                Task { @MainActor in
-                    guard let self else {
-                        return
-                    }
-                    switch result {
-                    case let .result(webpageResult):
-                        instantPage.progress?.set(.single(false))
-                        
-                        guard let webpageResult else {
-                            self.openUrl(instantPage.url, concealed: true)
-                            return
-                        }
-                        
-                        if case .Loaded = webpageResult.webpage.content {
-                            let sourceLocation: InstantPageSourceLocation
-                             
-                            if let peerId = self.chatLocation.peerId {
-                                let (peer, isContact) = await self.context.engine.data.get(
-                                    TelegramEngine.EngineData.Item.Peer.Peer(id: peerId),
-                                    TelegramEngine.EngineData.Item.Peer.IsContact(id: peerId)
-                                ).get()
-                                
-                                if let peer {
-                                    let peerType: MediaAutoDownloadPeerType
-                                    switch peer {
-                                    case .user:
-                                        peerType = isContact ? .contact : .otherPrivate
-                                    case let .channel(channel):
-                                        if case .group = channel.info {
-                                            peerType = .group
-                                        } else {
-                                            peerType = .channel
-                                        }
-                                    case .legacyGroup:
-                                        peerType = .group
-                                    case .secretChat, .community:
-                                        return
-                                    }
-                                    let peerLocation = MediaResourceUserLocation.peer(peer.id)
-                                    sourceLocation = InstantPageSourceLocation(userLocation: peerLocation, peerType: peerType)
-                                } else {
-                                    sourceLocation = InstantPageSourceLocation(userLocation: .other, peerType: .channel)
-                                }
-                            } else {
-                                sourceLocation = InstantPageSourceLocation(userLocation: .other, peerType: .channel)
-                            }
-                            
-                            self.push(makeInstantPageControllerImpl(context: self.context, webPage: webpageResult.webpage, anchor: instantPage.anchor, sourceLocation: sourceLocation))
-                        }
-                    case .progress:
-                        instantPage.progress?.set(.single(true))
-                    }
-                }
-            })
+            self.openUrl(instantPage.url, concealed: instantPage.concealed, progress: instantPage.progress)
         }, shareCurrentLocation: { [weak self] sourceMessageId in
             if let strongSelf = self {
                 if case .pinnedMessages = strongSelf.presentationInterfaceState.subject {
@@ -3773,9 +3712,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 strongSelf.chatDisplayNode.historyNode.beginFeedVisitAction(.openInstantView, messageId: message.id)
                 let _ = strongSelf.presentVoiceMessageDiscardAlert(action: {
                     strongSelf.chatDisplayNode.dismissInput()
-                    if let controller = strongSelf.context.sharedContext.makeInstantPageController(context: strongSelf.context, message: message, sourcePeerType: associatedData?.automaticDownloadPeerType) {
-                        navigationController.pushViewController(controller)
-                    }
+                    strongSelf.context.sharedContext.openInstantPage(context: strongSelf.context, message: message, sourcePeerType: associatedData?.automaticDownloadPeerType, navigationController: navigationController)
                     if case .overlay = strongSelf.presentationInterfaceState.mode {
                         strongSelf.chatDisplayNode.dismissAsOverlay()
                     }
@@ -10140,7 +10077,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         skipUrlAuth: Bool = false,
         skipConcealedAlert: Bool = false,
         message: Message? = nil,
-        allowInlineWebpageResolution: Bool = false,
         progress: Promise<Bool>? = nil,
         fullUrl: Bool = false,
         alertDisplayUpdated: ((ViewController?) -> Void)? = nil,
@@ -10148,33 +10084,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         commit: @escaping () -> Void = {}
     ) {
         self.commitPurposefulAction()
-        
-        if allowInlineWebpageResolution, let message, let webpage = message.media.first(where: { $0 is TelegramMediaWebpage }) as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content, content.url == url {
-            if content.instantPage != nil {
-                if let navigationController = self.navigationController as? NavigationController {
-                    switch instantPageType(of: content) {
-                    case .album:
-                        break
-                    default:
-                        progress?.set(.single(false))
-                        confirmed?()
-                        if let controller = self.context.sharedContext.makeInstantPageController(context: self.context, message: EngineMessage(message), sourcePeerType: nil) {
-                            navigationController.pushViewController(controller)
-                        }
-                        return
-                    }
-                }
-            } else if content.file == nil, (content.image == nil || content.isMediaLargeByDefault == true || content.isMediaLargeByDefault == nil), let embedUrl = content.embedUrl, !embedUrl.isEmpty {
-                progress?.set(.single(false))
-                if let controllerInteraction = self.controllerInteraction {
-                    // One tap, one event (D118): openMessage reports open_media for a media kind; an embed it does not
-                    // open goes on to the link below, which sends open_link after its prompt.
-                    if controllerInteraction.openMessage(message, OpenMessageParams(mode: .default)) {
-                        return
-                    }
-                }
-            }
-        }
         
         let _ = self.presentVoiceMessageDiscardAlert(action: { [weak self] in
             guard let self else {
@@ -10188,18 +10097,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }, progress: progress, alertDisplayUpdated: alertDisplayUpdated, concealedAlertOption: nil, fullUrl: fullUrl)
             self.navigationActionDisposable.set(disposable)
         }, performAction: true)
-    }
-    
-    func openUrlIn(_ url: String) {
-        let actionSheet = OpenInOptionsScreen(context: self.context, updatedPresentationData: self.updatedPresentationData, item: .url(url: url), openUrl: { [weak self] url in
-            if let strongSelf = self, let navigationController = strongSelf.effectiveNavigationController {
-                strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: url, forceExternal: true, presentationData: strongSelf.presentationData, navigationController: navigationController, dismissInput: {
-                    self?.chatDisplayNode.dismissInput()
-                })
-            }
-        })
-        self.chatDisplayNode.dismissInput()
-        self.push(actionSheet)
     }
     
     @available(iOSApplicationExtension 11.0, iOS 11.0, *)

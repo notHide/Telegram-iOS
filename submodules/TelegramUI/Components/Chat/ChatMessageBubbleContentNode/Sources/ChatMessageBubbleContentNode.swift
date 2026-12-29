@@ -133,16 +133,13 @@ public struct ChatMessageBubbleContentTapAction {
     public struct Url {
         public var url: String
         public var concealed: Bool
-        public var allowInlineWebpageResolution: Bool
         
         public init(
             url: String,
-            concealed: Bool,
-            allowInlineWebpageResolution: Bool = false
+            concealed: Bool
         ) {
             self.url = url
             self.concealed = concealed
-            self.allowInlineWebpageResolution = allowInlineWebpageResolution
         }
     }
     

@@ -140,16 +140,16 @@ func chatMediaSendLibraryPhotoMedia(identifier: String, pixelSize: CGSize, thumb
 
     var randomId: Int64 = 0
     arc4random_buf(&randomId, 8)
-    let scaledSize = pixelSize.aspectFittedOrSmaller(CGSize(width: 1280.0, height: 1280.0))
+    let scaledSize = chatMediaEditorImageSendSize(nominalDimensions: PixelDimensions(pixelSize), forceHd: forceHd)
     let resource = PhotoLibraryMediaResource(localIdentifier: identifier, uniqueId: Int64.random(in: Int64.min ... Int64.max), forceHd: forceHd)
     representations.append(TelegramMediaImageRepresentation(dimensions: PixelDimensions(scaledSize), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
     return TelegramMediaImage(imageId: EngineMedia.Id(namespace: Namespaces.Media.LocalImage, id: randomId), representations: representations, immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
 }
 
 func chatMediaSendLegacyConversionPreset(_ preset: MediaQualityPreset?) -> TGMediaVideoConversionPreset {
-    switch preset ?? .compressedMedium {
+    switch preset ?? .compressedVeryHigh {
     case .compressedDefault:
-        return TGMediaVideoConversionPresetCompressedDefault
+        return TGMediaVideoConversionPresetCompressedVeryHigh
     case .compressedVeryLow:
         return TGMediaVideoConversionPresetCompressedVeryLow
     case .compressedLow:
@@ -200,23 +200,11 @@ func chatMediaSendEditedVideoFile(resource: TelegramMediaResource, values: Media
 }
 
 func chatMediaSendUneditedVideoConversionPreset(dimensions: CGSize) -> TGMediaVideoConversionPreset {
-    var preset = TGMediaVideoConverter.preset(from: nil)
-    let unclampedPresets: [TGMediaVideoConversionPreset] = [
-        TGMediaVideoConversionPresetAnimation,
-        TGMediaVideoConversionPresetVideoMessage,
-        TGMediaVideoConversionPresetProfile,
-        TGMediaVideoConversionPresetProfileLow,
-        TGMediaVideoConversionPresetProfileHigh,
-        TGMediaVideoConversionPresetProfileVeryHigh,
-        TGMediaVideoConversionPresetPassthrough
-    ]
-    if dimensions != .zero && !unclampedPresets.contains(preset) {
-        let bestPreset = TGMediaVideoConverter.bestAvailablePreset(forDimensions: dimensions)
-        if preset.rawValue > bestPreset.rawValue {
-            preset = bestPreset
-        }
-    }
-    return preset
+    return dimensions == .zero ? TGMediaVideoConversionPresetCompressedVeryHigh : TGMediaVideoConverter.bestAvailablePreset(forDimensions: dimensions)
+}
+
+func chatMediaSendBestVideoPreset(dimensions: PixelDimensions) -> MediaQualityPreset {
+    return MediaQualityPreset(legacyPresetRawValue: chatMediaSendUneditedVideoConversionPreset(dimensions: dimensions.cgSize).rawValue)
 }
 
 func chatMediaSendUneditedVideoFile(resource: TelegramMediaResource, dimensions: CGSize, duration: Double, fileName: String, thumbnail: UIImage?, cover: UIImage?, stickerFiles: [TelegramMediaFile], storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> TelegramMediaFile {
@@ -237,6 +225,8 @@ func chatMediaSendUneditedVideoFile(resource: TelegramMediaResource, dimensions:
 func chatMediaSendVideoSendValues(_ values: MediaEditorValues) -> MediaEditorValues {
     if values.videoIsMuted {
         return values.withUpdatedQualityPreset(.animation)
+    } else if values.qualityPreset == nil || values.qualityPreset == .compressedDefault {
+        return values.withUpdatedQualityPreset(chatMediaSendBestVideoPreset(dimensions: values.originalDimensions))
     } else {
         return values
     }
@@ -341,7 +331,7 @@ private func chatMediaSendItemMedia(item: ChatMediaSendItem, forceHd: Bool, stor
         let resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), path: converted.path, adjustments: adjustments)
         return (chatMediaSendEditedVideoFile(resource: resource, values: values, duration: converted.duration, fileName: "video.mp4", thumbnail: item.thumbnail, cover: nil, stickerFiles: item.stickers, storeResourceData: storeResourceData), item.stickers)
     case let .livePhoto(_, pixelSize, mode):
-        guard let media = chatMediaSendLivePhotoMedia(item: item, pixelSize: pixelSize, mode: mode, storeResourceData: storeResourceData) else {
+        guard let media = chatMediaSendLivePhotoMedia(item: item, pixelSize: pixelSize, mode: mode, forceHd: forceHd, storeResourceData: storeResourceData) else {
             return nil
         }
         return (media, item.stickers)

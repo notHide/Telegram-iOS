@@ -7,7 +7,6 @@ import TelegramUIPreferences
 import AccountContext
 import AccountContext
 import SafariServices
-import OpenInExternalAppUI
 import InstantPageUI
 import HashtagSearchUI
 import StickerPackPreviewUI
@@ -113,8 +112,7 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
                         controller.present(StickerPackScreen(context: context, mainStickerPack: packReference, stickerPacks: [packReference], parentNavigationController: controller.navigationController as? NavigationController), in: .window(.root))
                     case let .instantView(webPage, anchor):
                         let sourceLocation = InstantPageSourceLocation(userLocation: peerId.flatMap(MediaResourceUserLocation.peer) ?? .other, peerType: .group)
-                        let browserController = context.sharedContext.makeInstantPageController(context: context, webPage: webPage, anchor: anchor, sourceLocation: sourceLocation)
-                        (controller.navigationController as? NavigationController)?.pushViewController(browserController, animated: true)
+                        context.sharedContext.openInstantPage(context: context, webPage: webPage, anchor: anchor, sourceLocation: sourceLocation, navigationController: controller.navigationController as? NavigationController)
                     case .boost, .chatFolder, .join, .invoice, .proxy, .sendGrams, .noPaidMessagesToken:
                         if let navigationController = controller.navigationController as? NavigationController {
                             openResolvedUrlImpl(result, context: context, urlContext: peerId.flatMap { .chat(peerId: $0, message: nil, updatedPresentationData: nil) } ?? .generic, navigationController: navigationController, forceExternal: false, forceUpdate: false, openPeer: { peer, navigateToPeer in
@@ -154,7 +152,7 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
                         concealed = true
                     }
                     
-                    if concealed {
+                    if concealed && !opensWithoutConfirmation(url) {
                         // For a login part the prompt shows the host the link really opens. The external-URL opener
                         // asks about such a link as well, so accepting it here tells the opener it has been confirmed.
                         var rawDisplayUrl: String = loginPartUrl.map { urlRemovingLoginPart($0).absoluteString } ?? parsedString
@@ -213,8 +211,7 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
             }
             switch itemLink {
                 case let .url(url, _):
-                    let canOpenIn = availableOpenInOptions(context: context, item: .url(url: url)).count > 1
-                    let openText = canOpenIn ? presentationData.strings.Conversation_FileOpenIn : presentationData.strings.Conversation_LinkDialogOpen
+                    let openText = presentationData.strings.Conversation_LinkDialogOpen
                     let (displayUrl, _) = parseUrl(url: url, wasConcealed: false)
                     var items: [ContextMenuItem] = []
                     items.append(.action(ContextMenuActionItem(text: displayUrlRevealingLoginPart(url) ?? displayUrl, textLayout: .multiline, textFont: .small, icon: { _ in return nil }, action: nil as ((ContextMenuActionItem.Action) -> Void)?)))

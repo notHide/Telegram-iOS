@@ -2193,10 +2193,9 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
         // Default to concealed=true: InstantPageTextItem does not expose a clean
         // "attribute substring with displayed range" API, so we cannot compare
         // displayed text to the resolved URL the way the chat text bubble does.
-        // The chat URL handler will show a confirmation when concealed is true
-        // and the visible text differs from the destination — safer default.
+        // The chat URL handler confirms a concealed link to another app's scheme.
         let concealed = true
-        let url = ChatMessageBubbleContentTapAction.Url(url: urlHit.urlItem.url, concealed: concealed, allowInlineWebpageResolution: urlHit.urlItem.webpageId != nil)
+        let url = ChatMessageBubbleContentTapAction.Url(url: urlHit.urlItem.url, concealed: concealed)
         let rects = self.computeHighlightRects(item: urlHit.item, parentOffset: urlHit.parentOffset, localPoint: urlHit.localPoint)
         
         if let webpageId = urlHit.urlItem.webpageId {
@@ -2334,8 +2333,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
         guard let item = self.item else { return }
         item.controllerInteraction.openUrl(ChatControllerInteraction.OpenUrl(
             url: url.url,
-            concealed: true,
-            allowInlineWebpageResolution: url.webpageId != nil
+            concealed: true
         ))
     }
 

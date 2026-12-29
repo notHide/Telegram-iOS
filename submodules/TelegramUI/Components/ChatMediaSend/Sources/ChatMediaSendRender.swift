@@ -408,6 +408,7 @@ func chatMediaSendMessages(items: [ChatMediaSendItem], global: ChatMediaSendGlob
     }
     var items = items
     for index in liveIndices {
+        items[index].rendersHdLivePhoto = global.forceHd && items[index].options.allowsHd
         items[index].rendersCameraRollStill = chatMediaSendItemSavesToCameraRoll(items[index], global: global)
     }
     let preparedItems = items

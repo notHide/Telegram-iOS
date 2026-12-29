@@ -121,7 +121,7 @@ final class ChatMediaSendCameraRollTests: XCTestCase {
     private func send(_ items: [ChatMediaSendItem], save: Bool, renderer: CameraRollTestRenderer) throws -> ChatMediaSendOutcome {
         let expectation = self.expectation(description: "outcome")
         var outcome: ChatMediaSendOutcome?
-        let disposable = chatMediaSendMessages(items: items, global: ChatMediaSendGlobalOptions(grouping: false, saveEditedPhotosToCameraRoll: save), renderer: renderer, makeGroupingKey: { 1 }, storeResourceData: { _, _ in }).start(next: { event in
+        let disposable = chatMediaSendMessages(items: items, global: ChatMediaSendGlobalOptions(grouping: false, forceHd: false, saveEditedPhotosToCameraRoll: save), renderer: renderer, makeGroupingKey: { 1 }, storeResourceData: { _, _ in }).start(next: { event in
             if case let .outcome(value) = event {
                 outcome = value
                 expectation.fulfill()

@@ -168,10 +168,6 @@ extension PeerInfoScreenNode {
             if let strongSelf = self {
                 strongSelf.openUrl(url: url, concealed: false, external: forceExternal)
             }
-        }, openUrlIn: { [weak self] url in
-            if let strongSelf = self {
-                strongSelf.openUrlIn(url)
-            }
         }, openPeerMention: { [weak self] mention in
             if let strongSelf = self {
                 strongSelf.openPeerMention(mention)

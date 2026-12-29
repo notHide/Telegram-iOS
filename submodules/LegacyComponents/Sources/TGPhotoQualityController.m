@@ -83,20 +83,8 @@ const NSTimeInterval TGPhotoQualityPreviewDuration = 15.0f;
         
         _quality = [[TGPhotoQuality alloc] init];
         
-        NSInteger value = 0;
-        if (photoEditor.preset != TGMediaVideoConversionPresetCompressedDefault)
-        {
-            value = photoEditor.preset;
-        }
-        else
-        {
-            NSNumber *presetValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"TG_preferredVideoPreset_v0"];
-            if (presetValue != nil)
-                value = [presetValue integerValue];
-            else
-                value = TGMediaVideoConversionPresetCompressedMedium;
-        }
-        
+        NSInteger value = photoEditor.preset == TGMediaVideoConversionPresetCompressedDefault ? TGMediaVideoConversionPresetCompressedVeryHigh : photoEditor.preset;
+
         _disposable = [[SMetaDisposable alloc] init];
         
         _quality.value = @(value - 1);
@@ -135,7 +123,7 @@ const NSTimeInterval TGPhotoQualityPreviewDuration = 15.0f;
     if (!CGSizeEqualToSize(dimensions, CGSizeZero))
         _quality.maximumValue = [TGMediaVideoConverter bestAvailablePresetForDimensions:dimensions] - 1;
     else
-        _quality.maximumValue = TGMediaVideoConversionPresetCompressedMedium - 1;
+        _quality.maximumValue = TGMediaVideoConversionPresetCompressedVeryHigh - 1;
     
     TGPhotoEditorPreviewView *previewView = _previewView;
     previewView.hidden = true;

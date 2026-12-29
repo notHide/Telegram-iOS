@@ -12,7 +12,6 @@ import TextFormat
 import AccountContext
 import TelegramUniversalVideoContent
 import WebsiteType
-import OpenInExternalAppUI
 import ScreenCaptureDetection
 import UndoUI
 import TranslateUI
@@ -1205,7 +1204,6 @@ public class GalleryController: ViewController, StandalonePresentableController,
                     case let .url(url, _, forceExternal, _):
                         var cleanUrl = url
                         var canAddToReadingList = true
-                        let canOpenIn = availableOpenInOptions(context: strongSelf.context, item: .url(url: url)).count > 1
                         let mailtoString = "mailto:"
                         let telString = "tel:"
                         var openText = presentationData.strings.Conversation_LinkDialogOpen
@@ -1223,8 +1221,6 @@ public class GalleryController: ViewController, StandalonePresentableController,
                             cleanUrl = phoneNumber!
                             openText = presentationData.strings.UserInfo_PhoneCall
                             isPhoneNumber = true
-                        } else if canOpenIn {
-                            openText = presentationData.strings.Conversation_FileOpenIn
                         }
                         var items: [ContextMenuItem] = galleryActionOptionsHeaderItems(text: displayUrlRevealingLoginPart(url) ?? cleanUrl)
                         items.append(.action(ContextMenuActionItem(text: openText, icon: { theme in
@@ -1232,12 +1228,8 @@ public class GalleryController: ViewController, StandalonePresentableController,
                         }, action: { _, f in
                             f(.default)
                             if let strongSelf = self {
-                                if canOpenIn {
-                                    strongSelf.actionInteraction?.openUrlIn(url)
-                                } else {
-                                    strongSelf.dismiss(forceAway: false)
-                                    strongSelf.actionInteraction?.openUrl(url, false, forceExternal)
-                                }
+                                strongSelf.dismiss(forceAway: false)
+                                strongSelf.actionInteraction?.openUrl(url, false, forceExternal)
                             }
                         })))
                         if let phoneNumber = phoneNumber {

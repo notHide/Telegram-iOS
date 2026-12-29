@@ -35,7 +35,6 @@ swift_library(
         "//submodules/TextFormat:TextFormat",
         "//submodules/TelegramUI/Components/NavigationStackComponent",
         "//submodules/LocationUI",
-        "//submodules/OpenInExternalAppUI",
         "//submodules/GalleryUI",
         "//submodules/TelegramUI/Components/ContextReferenceButtonComponent",
         "//submodules/Svg",

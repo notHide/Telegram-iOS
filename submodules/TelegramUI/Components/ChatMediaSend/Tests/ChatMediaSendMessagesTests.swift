@@ -139,7 +139,7 @@ final class ChatMediaSendMessagesTests: XCTestCase {
         XCTAssertTrue(resource.forceHd)
         XCTAssertNil(resource.width)
         XCTAssertNil(resource.format)
-        XCTAssertEqual(image.representations[1].dimensions, PixelDimensions(width: 1280, height: 960))
+        XCTAssertEqual(image.representations[1].dimensions, PixelDimensions(width: 2560, height: 1920))
         XCTAssertEqual(image.imageId.namespace, Namespaces.Media.LocalImage)
         XCTAssertEqual(image.flags, [])
         XCTAssertEqual(messages[0].text, "")
@@ -167,9 +167,9 @@ final class ChatMediaSendMessagesTests: XCTestCase {
         XCTAssertEqual(fileName(file), "video.mp4")
         let videoInfo = try XCTUnwrap(videoAttribute(file))
         XCTAssertEqual(videoInfo.duration, 12.5)
-        XCTAssertEqual(videoInfo.size, PixelDimensions(width: 848, height: 464))
+        XCTAssertEqual(videoInfo.size, PixelDimensions(width: 1920, height: 1072))
         XCTAssertEqual(videoInfo.flags, [.supportsStreaming])
-        XCTAssertFalse(hasHintFileIsLarge(file))
+        XCTAssertTrue(hasHintFileIsLarge(file))
         XCTAssertEqual(file.previewRepresentations.count, 1)
         XCTAssertEqual(file.previewRepresentations[0].dimensions, PixelDimensions(width: 320, height: 180))
 
@@ -178,7 +178,7 @@ final class ChatMediaSendMessagesTests: XCTestCase {
         let long = try XCTUnwrap(build([named])[0].media as? TelegramMediaFile)
         XCTAssertTrue(hasHintFileIsLarge(long))
         XCTAssertEqual(fileName(long), "IMG_0001.mp4")
-        XCTAssertEqual(videoAttribute(long)?.size, PixelDimensions(width: 464, height: 848))
+        XCTAssertEqual(videoAttribute(long)?.size, PixelDimensions(width: 1072, height: 1920))
     }
 
     // The re-encoded video is MP4 whatever the asset's name says; a "….mov" name made the server refuse it as a
@@ -227,7 +227,7 @@ final class ChatMediaSendMessagesTests: XCTestCase {
         return nil
     }
 
-    func testUneditedVideoUsesConverterPresetFromPreferredDefault() throws {
+    func testUneditedVideoUsesBestPresetRegardlessOfStoredDefault() throws {
         try withPreferredVideoPreset(5) {
             let file = try XCTUnwrap(build([video("v1", CGSize(width: 1280.0, height: 720.0))])[0].media as? TelegramMediaFile)
             XCTAssertEqual(videoAttribute(file)?.size, PixelDimensions(width: 1280, height: 720))
@@ -245,11 +245,11 @@ final class ChatMediaSendMessagesTests: XCTestCase {
         }
         try withPreferredVideoPreset(4) {
             let file = try XCTUnwrap(build([video("v1", CGSize(width: 1080.0, height: 1920.0))])[0].media as? TelegramMediaFile)
-            XCTAssertEqual(videoAttribute(file)?.size, PixelDimensions(width: 720, height: 1280))
+            XCTAssertEqual(videoAttribute(file)?.size, PixelDimensions(width: 1072, height: 1920))
         }
         try withPreferredVideoPreset(nil) {
             let file = try XCTUnwrap(build([video("v1", CGSize(width: 1280.0, height: 720.0))])[0].media as? TelegramMediaFile)
-            XCTAssertEqual(videoAttribute(file)?.size, PixelDimensions(width: 848, height: 464))
+            XCTAssertEqual(videoAttribute(file)?.size, PixelDimensions(width: 1280, height: 720))
         }
     }
 
@@ -370,7 +370,7 @@ final class ChatMediaSendMessagesTests: XCTestCase {
         let resource = try XCTUnwrap(file.resource as? LocalFileVideoMediaResource)
         XCTAssertEqual(resource.paths, ["/tmp/t1.mp4"])
         XCTAssertNil(resource.adjustments)
-        XCTAssertEqual(videoAttribute(file)?.size, PixelDimensions(width: 848, height: 464))
+        XCTAssertEqual(videoAttribute(file)?.size, PixelDimensions(width: 1280, height: 720))
         XCTAssertEqual(videoAttribute(file)?.duration, 5.0)
 
         let values = chatMediaEditorValues(peerId: testPeerId, originalDimensions: PixelDimensions(width: 1280, height: 720), qualityPreset: .compressedHigh)
@@ -422,32 +422,25 @@ final class ChatMediaSendMessagesTests: XCTestCase {
         XCTAssertEqual((sd[2].media as? TelegramMediaImage)?.representations.last?.dimensions, PixelDimensions(width: 1280, height: 960))
     }
 
-    func testHdNotForLivePhotoOrAnimatedPhoto() throws {
+    func testHdIncludesLivePhotoStillButExcludesAnimations() throws {
         XCTAssertTrue(ChatMediaSendItemOptions().allowsHd)
         XCTAssertFalse(ChatMediaSendItemOptions(isAnimation: true).allowsHd)
         XCTAssertFalse(ChatMediaSendItemOptions(hasAnimatedPainting: true).allowsHd)
         XCTAssertFalse(ChatMediaSendItemOptions(livePhotoLoopOrBounce: true).allowsHd)
-        XCTAssertFalse(ChatMediaSendItemOptions(isLivePhoto: true).allowsHd)
+        XCTAssertTrue(ChatMediaSendItemOptions(isLivePhoto: true).allowsHd)
 
         let live = photo("live", options: ChatMediaSendItemOptions(isLivePhoto: true))
         let animated = photo("animated", options: ChatMediaSendItemOptions(hasAnimatedPainting: true))
         let plain = photo("plain")
         let built = build([live, animated, plain], forceHd: true)
-        XCTAssertEqual(((built[0].media as? TelegramMediaImage)?.representations.last?.resource as? PhotoLibraryMediaResource)?.forceHd, false)
+        XCTAssertEqual(((built[0].media as? TelegramMediaImage)?.representations.last?.resource as? PhotoLibraryMediaResource)?.forceHd, true)
         XCTAssertEqual(((built[1].media as? TelegramMediaImage)?.representations.last?.resource as? PhotoLibraryMediaResource)?.forceHd, false)
         XCTAssertEqual(((built[2].media as? TelegramMediaImage)?.representations.last?.resource as? PhotoLibraryMediaResource)?.forceHd, true)
     }
 
-    func testHdPersistedOnSend() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "chat-media-send-hd-tests"))
-        defaults.removePersistentDomain(forName: "chat-media-send-hd-tests")
-        XCTAssertFalse(chatMediaSendInitialHighQualityPhoto(defaults: defaults))
-        chatMediaSendPersistHighQualityPhoto(true, defaults: defaults)
-        XCTAssertTrue(defaults.bool(forKey: "TG_photoHighQuality_v0"))
-        XCTAssertTrue(chatMediaSendInitialHighQualityPhoto(defaults: defaults))
-        chatMediaSendPersistHighQualityPhoto(false, defaults: defaults)
-        XCTAssertFalse(chatMediaSendInitialHighQualityPhoto(defaults: defaults))
-        defaults.removePersistentDomain(forName: "chat-media-send-hd-tests")
+    func testPhotoQualityResetsForNewSend() {
+        XCTAssertFalse(ChatMediaSendGlobalOptions(grouping: false, forceHd: false).forceHd)
+        XCTAssertTrue(ChatMediaSendGlobalOptions(grouping: false).forceHd)
     }
 
     func testCoverImageBecomesVideoCover() throws {

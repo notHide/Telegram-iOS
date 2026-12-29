@@ -49,7 +49,7 @@ final class MediaPickerChatMediaSendLegacyContext: MediaPickerChatMediaSendSelec
             disposable?.dispose()
         }
         self.forcedCaption = forcedCaption
-        self.isHighQualityPhoto = isPasteboard ? false : (editingContext?.isHighQualityPhoto() ?? false)
+        self.isHighQualityPhoto = editingContext?.isHighQualityPhoto() ?? true
     }
 
     func item(for uniqueId: String) -> NSObject? {

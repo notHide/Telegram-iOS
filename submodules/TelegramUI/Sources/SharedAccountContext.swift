@@ -3379,12 +3379,12 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         return controller
     }
     
-    public func makeInstantPageController(context: AccountContext, message: EngineMessage, sourcePeerType: MediaAutoDownloadPeerType?) -> ViewController? {
-        return makeInstantPageControllerImpl(context: context, message: message, sourcePeerType: sourcePeerType)
+    public func openInstantPage(context: AccountContext, message: EngineMessage, sourcePeerType: MediaAutoDownloadPeerType?, navigationController: NavigationController?) {
+        openInstantPageImpl(context: context, message: message, sourcePeerType: sourcePeerType, navigationController: navigationController)
     }
     
-    public func makeInstantPageController(context: AccountContext, webPage: TelegramMediaWebpage, anchor: String?, sourceLocation: InstantPageSourceLocation) -> ViewController {
-        return makeInstantPageControllerImpl(context: context, webPage: webPage, anchor: anchor, sourceLocation: sourceLocation)
+    public func openInstantPage(context: AccountContext, webPage: TelegramMediaWebpage, anchor: String?, sourceLocation: InstantPageSourceLocation, navigationController: NavigationController?) {
+        openInstantPageImpl(context: context, webPage: webPage, anchor: anchor, sourceLocation: sourceLocation, navigationController: navigationController)
     }
     
     public func openChatWallpaper(context: AccountContext, message: EngineMessage, present: @escaping (ViewController, Any?) -> Void) {

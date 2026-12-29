@@ -75,7 +75,6 @@ swift_library(
         "//submodules/ImageBlur",
         "//submodules/StickerPackPreviewUI",
         "//submodules/Components/AnimatedStickerComponent",
-        "//submodules/OpenInExternalAppUI",
         "//submodules/WebPBinding",
         "//submodules/Utils/RangeSet",
         "//submodules/TelegramUI/Components/Stories/StoryStealthModeSheetScreen",

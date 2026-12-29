@@ -104,11 +104,10 @@ public func chatMediaEditorVideoQualityTitle(_ preset: MediaQualityPreset) -> St
     }
 }
 
-public func chatMediaEditorCommitVideoQuality(values: MediaEditorValues, preset: MediaQualityPreset, fallback: MediaQualityPreset, defaults: UserDefaults) -> MediaEditorValues? {
+public func chatMediaEditorCommitVideoQuality(values: MediaEditorValues, preset: MediaQualityPreset, fallback: MediaQualityPreset) -> MediaEditorValues? {
     if preset == chatMediaEditorVideoQualityPickerInitialPreset(values: values, fallback: fallback) {
         return nil
     }
-    defaults.set(NSNumber(value: chatMediaEditorLegacyVideoPreset(preset)), forKey: chatMediaEditorPreferredVideoPresetKey)
     return values.withUpdatedQualityPreset(preset)
 }
 
@@ -301,7 +300,7 @@ extension ChatMediaEditorScreen.Node {
         guard self.isEditingQuality, let selection = self.qualitySelection else {
             return
         }
-        if let values = chatMediaEditorCommitVideoQuality(values: self.mediaEditor.values, preset: selection, fallback: chatMediaEditorPreferredVideoQualityPreset(), defaults: .standard) {
+        if let values = chatMediaEditorCommitVideoQuality(values: self.mediaEditor.values, preset: selection, fallback: chatMediaEditorPreferredVideoQualityPreset()) {
             self.mediaEditor.values = values
             self.selectionEditCommitted()
         } else {

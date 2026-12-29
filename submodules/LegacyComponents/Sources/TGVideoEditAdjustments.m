@@ -486,6 +486,9 @@ const NSTimeInterval TGVideoEditMaximumGifDuration = 30.5;
     if ((self.paintingData != nil && ![self.paintingData isEqual:adjustments.paintingData]) || (self.paintingData == nil && adjustments.paintingData != nil))
         return false;
     
+    if (self.preset != adjustments.preset)
+        return false;
+
     if (self.sendAsGif != adjustments.sendAsGif)
         return false;
     

@@ -99,7 +99,7 @@ public final class ChatMediaSendLivePhotoPreparer: ChatMediaSendLivePhotoPrepari
         }
         let imageEvents: Signal<ChatMediaSendRenderEvent, NoError>
         if item.values != nil {
-            imageEvents = renderer.renderPhoto(item: item, forceHd: item.rendersCameraRollStill)
+            imageEvents = renderer.renderPhoto(item: item, forceHd: item.rendersHdLivePhoto || item.rendersCameraRollStill)
         } else {
             imageEvents = chatMediaSendFullAssetImage(identifier: identifier)
         }
@@ -236,13 +236,13 @@ private func chatMediaSendLivePhotoValues(base: MediaEditorValues, originalDimen
         collageTrackSamples: nil,
         coverImageTimestamp: nil,
         coverDimensions: nil,
-        qualityPreset: mode == .live ? .compressedMedium : .compressedHigh
+        qualityPreset: chatMediaSendBestVideoPreset(dimensions: originalDimensions)
     )
 }
 
 public func chatMediaSendLivePhotoVideoValues(photoValues: MediaEditorValues?, video: ChatMediaSendLivePhotoVideo, mode: ChatMediaSendLivePhotoMode) -> MediaEditorValues {
     guard let photoValues, photoValues.originalDimensions.width > 0, photoValues.originalDimensions.height > 0 else {
-        let base = chatMediaEditorValues(peerId: chatMediaSendGifPlaceholderPeerId, originalDimensions: video.dimensions, qualityPreset: .compressedMedium)
+        let base = chatMediaEditorValues(peerId: chatMediaSendGifPlaceholderPeerId, originalDimensions: video.dimensions, qualityPreset: chatMediaSendBestVideoPreset(dimensions: video.dimensions))
         return chatMediaSendLivePhotoValues(base: base, originalDimensions: video.dimensions, cropOffset: .zero, cropRect: nil, mode: mode)
     }
     let scaleX = CGFloat(video.dimensions.width) / CGFloat(photoValues.originalDimensions.width)
@@ -256,7 +256,7 @@ public func chatMediaSendLivePhotoVideoValues(photoValues: MediaEditorValues?, v
 
 func chatMediaSendLivePhotoVideoFile(resource: TelegramMediaResource, values: MediaEditorValues, duration: Double) -> TelegramMediaFile {
     let dimensions = chatMediaEditorVideoFileDimensions(values: values, duration: duration)
-    let estimatedSize = TGMediaVideoConverter.estimatedSize(for: TGMediaVideoConversionPresetCompressedMedium, duration: duration, hasAudio: true)
+    let estimatedSize = TGMediaVideoConverter.estimatedSize(for: chatMediaSendLegacyConversionPreset(values.qualityPreset), duration: duration, hasAudio: true)
     var fileAttributes: [TelegramMediaFileAttribute] = []
     fileAttributes.append(.Video(duration: duration, size: dimensions, flags: [], preloadSize: nil, coverTime: nil, videoCodec: nil))
     if estimatedSize > 10 * 1024 * 1024 {
@@ -265,7 +265,7 @@ func chatMediaSendLivePhotoVideoFile(resource: TelegramMediaResource, values: Me
     return TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], videoCover: nil, immediateThumbnailData: nil, mimeType: "video/mp4", size: nil, attributes: fileAttributes, alternativeRepresentations: [])
 }
 
-func chatMediaSendLivePhotoMedia(item: ChatMediaSendItem, pixelSize: CGSize, mode: ChatMediaSendLivePhotoMode, storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> EngineRawMedia? {
+func chatMediaSendLivePhotoMedia(item: ChatMediaSendItem, pixelSize: CGSize, mode: ChatMediaSendLivePhotoMode, forceHd: Bool, storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> EngineRawMedia? {
     guard let prepared = item.preparedLivePhoto, mode != .off else {
         return nil
     }
@@ -277,7 +277,7 @@ func chatMediaSendLivePhotoMedia(item: ChatMediaSendItem, pixelSize: CGSize, mod
     if mode == .live {
         let nominalDimensions = item.values.map(chatMediaEditorCroppedNominalDimensions(values:)) ?? PixelDimensions(pixelSize)
         let videoFile = chatMediaSendLivePhotoVideoFile(resource: resource, values: values, duration: prepared.video.duration)
-        return chatMediaSendRenderedImageMedia(image: prepared.image, nominalDimensions: nominalDimensions, thumbnail: prepared.image, stickerFiles: item.stickers, forceHd: false, livePhotoVideo: videoFile, storeResourceData: storeResourceData)
+        return chatMediaSendRenderedImageMedia(image: prepared.image, nominalDimensions: nominalDimensions, thumbnail: prepared.image, stickerFiles: item.stickers, forceHd: forceHd, livePhotoVideo: videoFile, storeResourceData: storeResourceData)
     } else {
         return chatMediaSendEditedVideoFile(resource: resource, values: values, duration: prepared.video.duration, fileName: "video.mp4", thumbnail: prepared.image, cover: prepared.image, stickerFiles: item.stickers, storeResourceData: storeResourceData)
     }

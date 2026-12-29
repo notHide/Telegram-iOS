@@ -48,6 +48,15 @@ final class UrlWhitelistTests: XCTestCase {
         }
     }
 
+    func testOnlyOtherAppsSchemesAreConfirmed() {
+        for url in ["https://example.com", "HTTP://example.com", "example.com/a", "example.com/?u=https://t.me", "https://t.me@evil.org", "t.me/durov", "tg://resolve?domain=durov", "tonsite://foundation.ton"] {
+            XCTAssertTrue(opensWithoutConfirmation(url), url)
+        }
+        for url in ["mailto:user@example.com", "tel:+123456789", "shortcuts://run-shortcut?name=a", "sms:+1://a"] {
+            XCTAssertFalse(opensWithoutConfirmation(url), url)
+        }
+    }
+
     // The check must report a login part whenever the opener's own parse of an address it opens as a web
     // address has one.
     func testCheckAgreesWithTheOpenersParse() {

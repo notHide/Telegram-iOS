@@ -10,7 +10,6 @@ import ChatControllerInteraction
 import ChatHistorySearchContainerNode
 import MediaResources
 import TelegramUIPreferences
-import OpenInExternalAppUI
 import PresentationDataUtils
 import ContextUI
 import ListMessageItem
@@ -81,8 +80,6 @@ final class ProfileMessageHandler {
         }, enqueueMessage: { _ in
         }, sendSticker: nil, sendEmoji: nil, setupTemporaryHiddenMedia: { _, _, _ in }, chatAvatarHiddenMedia: { _, _ in }, actionInteraction: GalleryControllerActionInteraction(openUrl: { [weak self] url, _, forceExternal in
             self?.openUrl(url: url, concealed: false, external: forceExternal)
-        }, openUrlIn: { [weak self] url in
-            self?.openUrlIn(url)
         }, openPeerMention: { [weak self] mention in
             self?.openPeerMention(mention)
         }, openPeer: { [weak self] peer in
@@ -120,9 +117,7 @@ final class ProfileMessageHandler {
         guard let navigationController = self.environment.navigationController, let foundMessage = self.findMessage(id: message.id) else {
             return
         }
-        if let controller = self.context.sharedContext.makeInstantPageController(context: self.context, message: foundMessage, sourcePeerType: associatedData?.automaticDownloadPeerType) {
-            navigationController.pushViewController(controller)
-        }
+        self.context.sharedContext.openInstantPage(context: self.context, message: foundMessage, sourcePeerType: associatedData?.automaticDownloadPeerType, navigationController: navigationController)
     }
 
     // MARK: - Links and peers (K §1.6)
@@ -229,18 +224,6 @@ final class ProfileMessageHandler {
         }, contentContext: nil, progress: nil, completion: nil)
     }
 
-    /// The gallery's "Open in…".
-    func openUrlIn(_ url: String) {
-        let context = self.context
-        let actionSheet = OpenInOptionsScreen(context: context, updatedPresentationData: self.environment.updatedPresentationData, item: .url(url: url), openUrl: { [weak self] url in
-            guard let self, let navigationController = self.environment.navigationController else {
-                return
-            }
-            context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: true, presentationData: self.environment.presentationData, navigationController: navigationController, dismissInput: {})
-        })
-        self.environment.push(actionSheet)
-    }
-
     /// Today's loading indicator for a resolution: shown after 0.15 s, its cancel cancelling the resolution.
     private func progressSignal(cancel: @escaping () -> Void) -> Signal<Never, NoError> {
         let presentationData = self.environment.presentationData
@@ -340,18 +323,16 @@ final class ProfileMessageHandler {
 
     // MARK: - A link's long press (K §1.5)
 
-    /// Today's (master's ad784c6ff0): a menu at the link with Open (or Open In), Copy Link and Add to Reading List, from
+    /// Today's (master's ad784c6ff0): a menu at the link with Open, Copy Link and Add to Reading List, from
     /// the row's content or message node, else the link found among the tab's link rows, else the screen's centre.
     func longTap(_ action: ChatControllerInteractionLongTapAction, params: ChatControllerInteraction.LongTapParams?) {
         self.endEditing()
         guard case let .url(url) = action else {
             return
         }
-        let context = self.context
         let presentationData = self.environment.presentationData
         let strings = presentationData.strings
-        let canOpenIn = availableOpenInOptions(context: context, item: .url(url: url)).count > 1
-        let openText = canOpenIn ? strings.Conversation_FileOpenIn : strings.Conversation_LinkDialogOpen
+        let openText = strings.Conversation_LinkDialogOpen
         var items: [ContextMenuItem] = []
         items.append(.action(ContextMenuActionItem(text: openText, icon: { theme in
             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Browser"), color: theme.contextMenu.primaryColor)
@@ -360,12 +341,7 @@ final class ProfileMessageHandler {
             guard let self else {
                 return
             }
-            if canOpenIn {
-                self.endEditing()
-                self.openUrlIn(url)
-            } else {
-                context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: true, presentationData: self.environment.presentationData, navigationController: self.environment.navigationController, dismissInput: {})
-            }
+            self.openUrl(url: url, concealed: false, external: false)
         })))
         items.append(.action(ContextMenuActionItem(text: strings.ShareMenu_CopyShareLink, icon: { theme in
             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor)

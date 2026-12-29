@@ -38,7 +38,6 @@ swift_library(
         "//submodules/TextFormat:TextFormat",
         "//submodules/LocalAuth",
         "//submodules/InstantPageCache",
-        "//submodules/OpenInExternalAppUI",
         "//submodules/ComponentFlow",
         "//submodules/TelegramUI/Components/EmojiStatusComponent",
         "//submodules/UndoUI",

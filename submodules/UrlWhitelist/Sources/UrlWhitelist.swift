@@ -53,6 +53,24 @@ public func canonicalExternalUrl(from url: String) -> URL? {
     return nil
 }
 
+/// Whether `url` opens without an "Open link?" prompt: a web page (which goes to the system's default browser) or a
+/// Telegram link, whose action asks for whatever it needs. A link to another app's scheme keeps its prompt.
+public func opensWithoutConfirmation(_ url: String) -> Bool {
+    let lowercasedUrl = url.lowercased()
+    guard lowercasedUrl.contains("://") else {
+        // The resolver supplies "http://" to every address without a scheme but these.
+        return !["tel:", "mailto:", "calshow:"].contains(where: { lowercasedUrl.hasPrefix($0) })
+    }
+    if ["http://", "https://", "tonsite://", "tg://"].contains(where: { lowercasedUrl.hasPrefix($0) }) {
+        return true
+    }
+    // "example.com/?u=https://…": the first separator is not a scheme's, so the address is a web page's.
+    guard let separatorIndex = lowercasedUrl.firstIndex(where: { ":/?#".contains($0) }) else {
+        return true
+    }
+    return lowercasedUrl[separatorIndex] != ":"
+}
+
 /// Every character that may appear in a URL, unencoded.
 private let urlCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=%")
 
@@ -62,7 +80,8 @@ private let urlCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWX
 /// A shared link has no use for one, and what precedes the `@` is what a reader takes for the
 /// destination: in `https://telegram.org∕test∕@evil.org` the `∕` (U+2215) are not slashes, so the
 /// authority runs on to the `@`, `telegram.org∕test∕` is the user name and the link opens evil.org.
-/// Opening such a link is confirmed with a prompt showing `urlRemovingLoginPart` of it.
+/// Menus show `urlRemovingLoginPart` of such a link, and so does the prompt of one that is confirmed (see
+/// `opensWithoutConfirmation`).
 ///
 /// The scheme is supplied and the address parsed exactly as in `canonicalExternalUrl`, so whenever
 /// the opener's address has a login part, this reports it. Where Foundation rejects the address

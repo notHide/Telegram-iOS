@@ -3397,8 +3397,7 @@ static UIImage *TGCameraControllerTurnedOverImage(UIImage *image)
             
             SSignal *thumbnailSignal = adjustments.trimStartValue > FLT_EPSILON ? trimmedVideoThumbnailSignal : videoThumbnailSignal;
             
-            TGMediaVideoConversionPreset preset = [TGMediaVideoConverter presetFromAdjustments:adjustments];
-            CGSize dimensions = [TGMediaVideoConverter dimensionsFor:asset.originalSize adjustments:adjustments preset:preset];
+            CGSize dimensions = asset.originalSize;
             NSTimeInterval duration = adjustments.trimApplied ? (adjustments.trimEndValue - adjustments.trimStartValue) : video.videoDuration;
             
             [signals addObject:[thumbnailSignal mapToSignal:^id(UIImage *image)

@@ -36,7 +36,6 @@ swift_library(
         "//submodules/JoinLinkPreviewUI",
         "//submodules/LanguageLinkPreviewUI",
         "//submodules/MergeLists",
-        "//submodules/OpenInExternalAppUI",
         "//submodules/Pasteboard",
         "//submodules/PeerInfoUI",
         "//submodules/Postbox",

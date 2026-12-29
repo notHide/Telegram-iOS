@@ -32,7 +32,6 @@ import OverlayStatusController
 import PresentationDataUtils
 import TextFieldComponent
 import StickerPackPreviewUI
-import OpenInExternalAppUI
 import SafariServices
 import WebPBinding
 import ContextUI
@@ -3538,8 +3537,6 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
             return
         }
 
-        var canOpenIn = false
-
         let value: String
         var openAction: String? = component.strings.Conversation_LinkDialogOpen
         var openIcon = "Chat/Context Menu/Browser"
@@ -3547,10 +3544,6 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
         switch action {
         case let .url(url, _):
             value = url
-            canOpenIn = availableOpenInOptions(context: component.context, item: .url(url: url)).count > 1
-            if canOpenIn {
-                openAction = component.strings.Conversation_FileOpenIn
-            }
             copyAction = component.strings.Conversation_ContextMenuCopyLink
         case let .hashtag(_, hashtag):
             value = hashtag
@@ -3578,17 +3571,7 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
                 if let self, let view {
                     switch action {
                     case let .url(url, concealed):
-                        if canOpenIn {
-                            let presentationData = component.context.sharedContext.currentPresentationData.with { $0 }
-                            let actionSheet = OpenInOptionsScreen(context: component.context, item: .url(url: url), openUrl: { url in
-                                if let navigationController = component.controller()?.navigationController as? NavigationController {
-                                    component.context.sharedContext.openExternalUrl(context: component.context, urlContext: .generic, url: url, forceExternal: true, presentationData: presentationData, navigationController: navigationController, dismissInput: {})
-                                }
-                            })
-                            component.controller()?.push(actionSheet)
-                        } else {
-                            openUrl(url, concealed)
-                        }
+                        openUrl(url, concealed)
                     case let .hashtag(peerName, value):
                         self.openHashtag(view: view, hashtag: value, peerName: peerName)
                     case let .peerMention(peerId, _):

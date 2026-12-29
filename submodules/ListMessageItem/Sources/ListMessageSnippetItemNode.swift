@@ -900,7 +900,7 @@ public final class ListMessageSnippetItemNode: ListMessageNode {
                         item.interaction.openInstantPage(message, nil)
                     }
                 } else {
-                    if isTelegramMeLink(content.url) || !item.interaction.openMessage(message, .link) {
+                    if isTelegramMeLink(content.url) || (content.file == nil && content.story == nil) || !item.interaction.openMessage(message, .link) {
                         item.interaction.openUrl(currentPrimaryUrl, false, false, nil)
                     }
                 }

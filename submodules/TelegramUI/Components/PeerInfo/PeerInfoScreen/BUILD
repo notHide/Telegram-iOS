@@ -77,7 +77,6 @@ swift_library(
         "//submodules/TelegramUI/Components/NotificationExceptionsScreen",
         "//submodules/TelegramUI/Components/NotificationPeerExceptionController",
         "//submodules/NotificationSoundSelectionUI",
-        "//submodules/OpenInExternalAppUI",
         "//submodules/OverlayStatusController",
         "//submodules/PassportUI",
         "//submodules/PasswordSetupUI",

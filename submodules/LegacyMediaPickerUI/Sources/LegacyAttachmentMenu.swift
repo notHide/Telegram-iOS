@@ -11,47 +11,6 @@ import LegacyUI
 import SaveToCameraRoll
 import Photos
 
-public func defaultVideoPresetForContext(_ context: AccountContext) -> TGMediaVideoConversionPreset {
-    var networkType: NetworkType = .wifi
-    let _ = (context.account.networkType
-    |> take(1)).start(next: { value in
-        networkType = value
-    })
-    
-    let autodownloadSettings = context.sharedContext.currentAutodownloadSettings.with { $0 }
-    let presetSettings: AutodownloadPresetSettings
-    switch networkType {
-    case .wifi:
-        presetSettings = autodownloadSettings.highPreset
-    default:
-        presetSettings = autodownloadSettings.mediumPreset
-    }
-    
-    let effectiveValue: Int
-    if presetSettings.videoUploadMaxbitrate == 0 {
-        effectiveValue = 0
-    } else {
-        effectiveValue = Int(presetSettings.videoUploadMaxbitrate) * 5 / 100
-    }
-    
-    switch effectiveValue {
-    case 0:
-        return TGMediaVideoConversionPresetCompressedMedium
-    case 1:
-        return TGMediaVideoConversionPresetCompressedVeryLow
-    case 2:
-        return TGMediaVideoConversionPresetCompressedLow
-    case 3:
-        return TGMediaVideoConversionPresetCompressedMedium
-    case 4:
-        return TGMediaVideoConversionPresetCompressedHigh
-    case 5:
-        return TGMediaVideoConversionPresetCompressedVeryHigh
-    default:
-        return TGMediaVideoConversionPresetCompressedMedium
-    }
-}
-
 public enum LegacyMediaEditorMode {
     /// The animated-media (GIF) editor.
     case `default`

@@ -235,7 +235,7 @@ final class ChatMediaSendLivePhotoTests: XCTestCase {
         XCTAssertEqual(mode, .live)
         XCTAssertTrue(items[0].options.isLivePhoto)
         XCTAssertFalse(items[0].options.livePhotoLoopOrBounce)
-        XCTAssertFalse(items[0].options.allowsHd)
+        XCTAssertTrue(items[0].options.allowsHd)
         XCTAssertFalse(items[1].options.isLivePhoto)
     }
 
@@ -268,7 +268,7 @@ final class ChatMediaSendLivePhotoTests: XCTestCase {
         XCTAssertTrue(values.entities.contains(where: { $0.entity.isAnimated }))
         XCTAssertFalse(values.videoBounce)
         XCTAssertTrue(values.videoIsMuted)
-        XCTAssertEqual(values.qualityPreset, .compressedHigh)
+        XCTAssertEqual(values.qualityPreset, .compressedVeryHigh)
         XCTAssertEqual(values.originalDimensions, self.videoDimensions)
     }
 
@@ -281,7 +281,7 @@ final class ChatMediaSendLivePhotoTests: XCTestCase {
         XCTAssertTrue(image.flags.contains(.isLivePhoto))
         XCTAssertTrue(image.flags.contains(.hasStickers))
         XCTAssertTrue(image.representations.last?.resource is LocalFileReferenceMediaResource)
-        XCTAssertEqual(image.representations.last?.dimensions, PixelDimensions(width: 1280, height: 960))
+        XCTAssertEqual(image.representations.last?.dimensions, PixelDimensions(width: 2560, height: 1920))
         XCTAssertTrue(built[0].attributes.contains(where: { $0 is EmbeddedMediaStickersMessageAttribute }))
 
         let video = try XCTUnwrap(image.video)
@@ -290,7 +290,7 @@ final class ChatMediaSendLivePhotoTests: XCTestCase {
         XCTAssertEqual(resource.paths, ["/tmp/l.mov"])
         XCTAssertEqual(resource.adjustments?.isStory, false)
         let values = try XCTUnwrap(self.decodedValues(video))
-        XCTAssertEqual(values.qualityPreset, .compressedMedium)
+        XCTAssertEqual(values.qualityPreset, .compressedVeryHigh)
         XCTAssertFalse(values.videoIsMuted)
         XCTAssertFalse(values.videoBounce)
         XCTAssertEqual(values.originalDimensions, self.videoDimensions)
@@ -316,7 +316,7 @@ final class ChatMediaSendLivePhotoTests: XCTestCase {
         let editedValues = try XCTUnwrap(self.decodedValues(editedVideo))
         XCTAssertEqual(editedValues.originalDimensions, self.videoDimensions)
         XCTAssertEqual(editedValues.cropRect, CGRect(x: 0.0, y: 0.0, width: 960.0, height: 720.0))
-        XCTAssertEqual(editedValues.qualityPreset, .compressedMedium)
+        XCTAssertEqual(editedValues.qualityPreset, .compressedVeryHigh)
 
         XCTAssertTrue(self.build([self.liveItem("u", mode: .live, prepared: false)]).isEmpty)
     }
@@ -328,7 +328,7 @@ final class ChatMediaSendLivePhotoTests: XCTestCase {
             let resource = try XCTUnwrap(file.resource as? LocalFileVideoMediaResource)
             XCTAssertEqual(resource.paths, ["/tmp/l.mov"])
             let values = try XCTUnwrap(self.decodedValues(file))
-            XCTAssertEqual(values.qualityPreset, .compressedHigh)
+            XCTAssertEqual(values.qualityPreset, .compressedVeryHigh)
             XCTAssertTrue(values.videoIsMuted)
             XCTAssertEqual(values.videoBounce, mode == .bounce)
             XCTAssertTrue(file.attributes.contains(where: { if case .Animated = $0 { return true } else { return false } }))

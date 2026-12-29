@@ -990,9 +990,6 @@ static TGVideoEditAdjustments *TGMediaAssetsPatchedLivePhotoAdjustments(PGPhotoE
     if (selectedItems.count == 0 && currentItem != nil)
         [selectedItems addObject:currentItem];
     
-    if (intent == TGMediaAssetsControllerSendMediaIntent)
-        [[NSUserDefaults standardUserDefaults] setObject:@(editingContext.isHighQualityPhoto) forKey:@"TG_photoHighQuality_v0"];
-    
     if (saveEditedPhotos && storeAssets && editingContext != nil)
     {
         NSMutableArray *fullSizeSignals = [[NSMutableArray alloc] init];
@@ -1267,9 +1264,6 @@ static TGVideoEditAdjustments *TGMediaAssetsPatchedLivePhotoAdjustments(PGPhotoE
                         SSignal *thumbnailSignal = trimStartValue > FLT_EPSILON ? trimmedVideoThumbnailSignal : videoThumbnailSignal;
                         NSLog(@"%@", thumbnailSignal);
                         
-                        TGMediaVideoConversionPreset preset = [TGMediaVideoConverter presetFromAdjustments:adjustments];
-                        CGSize dimensions = [TGMediaVideoConverter dimensionsFor:asset.originalSize adjustments:adjustments preset:preset];
-                        
                         SSignal *livePhotoImageSignal = [imageSignal catch:^SSignal *(__unused id error)
                         {
                             return [TGMediaAssetImageSignals imageForAsset:asset imageType:TGMediaAssetImageTypeFullSize size:CGSizeZero];
@@ -1279,6 +1273,10 @@ static TGVideoEditAdjustments *TGMediaAssetsPatchedLivePhotoAdjustments(PGPhotoE
                         [signals addObject:[livePhotoImageSignal mapToSignal:^SSignal *(UIImage *image)
                         {
                             return [videoAsset.avAsset map:^id(AVURLAsset *avAsset) {
+                                AVAssetTrack *track = [avAsset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+                                CGSize size = CGSizeApplyAffineTransform(track.naturalSize, track.preferredTransform);
+                                CGSize dimensions = CGSizeMake(fabs(size.width), fabs(size.height));
+                                TGMediaVideoConversionPreset preset = [TGMediaVideoConverter bestAvailablePresetForDimensions:dimensions];
                                 NSTimeInterval duration = CMTimeGetSeconds(avAsset.duration);
                                 if ([adjustments isKindOfClass:[TGVideoEditAdjustments class]]) {
                                     TGVideoEditAdjustments *videoAdjustments = (TGVideoEditAdjustments *)adjustments;
@@ -1296,20 +1294,21 @@ static TGVideoEditAdjustments *TGMediaAssetsPatchedLivePhotoAdjustments(PGPhotoE
                                 
                                 if (livePhotoMode == TGMediaLivePhotoModeBounce) {
                                     if ([adjustments isKindOfClass:[PGPhotoEditorValues class]]) {
-                                        dict[@"adjustments"] = TGMediaAssetsPatchedLivePhotoAdjustments((PGPhotoEditorValues *)adjustments, TGMediaVideoConversionPresetCompressedHigh, true, true);
+                                        dict[@"adjustments"] = TGMediaAssetsPatchedLivePhotoAdjustments((PGPhotoEditorValues *)adjustments, preset, true, true);
                                     } else {
-                                        dict[@"adjustments"] = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:dimensions preset:TGMediaVideoConversionPresetCompressedHigh bounce:true];
+                                        dict[@"adjustments"] = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:dimensions preset:preset bounce:true];
                                     }
                                 } else if (livePhotoMode == TGMediaLivePhotoModeLoop) {
                                     if ([adjustments isKindOfClass:[PGPhotoEditorValues class]]) {
-                                        dict[@"adjustments"] = TGMediaAssetsPatchedLivePhotoAdjustments((PGPhotoEditorValues *)adjustments, TGMediaVideoConversionPresetCompressedHigh, false, true);
+                                        dict[@"adjustments"] = TGMediaAssetsPatchedLivePhotoAdjustments((PGPhotoEditorValues *)adjustments, preset, false, true);
                                     } else {
-                                        dict[@"adjustments"] = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:dimensions preset:TGMediaVideoConversionPresetCompressedHigh bounce:false];
+                                        dict[@"adjustments"] = [TGVideoEditAdjustments editAdjustmentsWithOriginalSize:dimensions preset:preset bounce:false];
                                     }
                                 } else {
                                     dict[@"livePhoto"] = @true;
+                                    dict[@"hd"] = @(isHighQualityPhoto);
                                     if ([adjustments isKindOfClass:[PGPhotoEditorValues class]]) {
-                                        dict[@"adjustments"] = TGMediaAssetsPatchedLivePhotoAdjustments((PGPhotoEditorValues *)adjustments, TGMediaVideoConversionPresetCompressedMedium, false, false);
+                                        dict[@"adjustments"] = TGMediaAssetsPatchedLivePhotoAdjustments((PGPhotoEditorValues *)adjustments, preset, false, false);
                                     }
                                 }
                                 
@@ -1700,6 +1699,7 @@ static TGVideoEditAdjustments *TGMediaAssetsPatchedLivePhotoAdjustments(PGPhotoE
                                          {
                     NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
                     dict[@"type"] = @"editedPhoto";
+                    dict[@"hd"] = @(editingContext.isHighQualityPhoto);
                     dict[@"image"] = image;
                     
                     if (timer != nil)
@@ -1748,6 +1748,7 @@ static TGVideoEditAdjustments *TGMediaAssetsPatchedLivePhotoAdjustments(PGPhotoE
                                      {
                     NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
                     dict[@"type"] = @"editedPhoto";
+                    dict[@"hd"] = @(editingContext.isHighQualityPhoto);
                     dict[@"image"] = image;
                     
                     if (adjustments.paintingData.stickers.count > 0)
@@ -1817,8 +1818,7 @@ static TGVideoEditAdjustments *TGMediaAssetsPatchedLivePhotoAdjustments(PGPhotoE
             
             SSignal *thumbnailSignal = adjustments.trimStartValue > FLT_EPSILON ? trimmedVideoThumbnailSignal : videoThumbnailSignal;
             
-            TGMediaVideoConversionPreset preset = [TGMediaVideoConverter presetFromAdjustments:adjustments];
-            CGSize dimensions = [TGMediaVideoConverter dimensionsFor:asset.originalSize adjustments:adjustments preset:preset];
+            CGSize dimensions = asset.originalSize;
             NSTimeInterval duration = adjustments.trimApplied ? (adjustments.trimEndValue - adjustments.trimStartValue) : video.videoDuration;
             
             [signals addObject:[thumbnailSignal mapToSignal:^id(UIImage *image)

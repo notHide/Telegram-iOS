@@ -3878,9 +3878,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
             interaction.openUrl(url)
         }, openInstantPage: { [weak self] message, data in
             if let self, let navigationController = self.navigationController {
-                if let controller = self.context.sharedContext.makeInstantPageController(context: self.context, message: EngineMessage(message), sourcePeerType: .channel) {
-                    navigationController.pushViewController(controller)
-                }
+                self.context.sharedContext.openInstantPage(context: self.context, message: EngineMessage(message), sourcePeerType: .channel, navigationController: navigationController)
             }
         }, longTap: { action, message in
         }, getHiddenMedia: {

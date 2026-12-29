@@ -206,6 +206,10 @@ private final class FetchVideoLibraryMediaResourceContext {
 public func videoMediaResourceEditorValues(adjustments: VideoMediaResourceAdjustments, alwaysUseModernPipeline: Bool, defaultPreset: MediaQualityPreset) -> (values: MediaEditorValues?, legacy: TGVideoEditAdjustments?) {
     let data = adjustments.data.makeData()
     if let values = try? JSONDecoder().decode(MediaEditorValues.self, from: data) {
+        if !adjustments.isStory && (values.qualityPreset == nil || values.qualityPreset == .compressedDefault) {
+            let best = TGMediaVideoConverter.bestAvailablePreset(forDimensions: values.originalDimensions.cgSize)
+            return (values.withUpdatedQualityPreset(MediaQualityPreset(preset: best)), nil)
+        }
         return (values, nil)
     }
     if adjustments.isStory {
@@ -384,17 +388,11 @@ public func fetchVideoLibraryMediaResource(postbox: Postbox, resource: VideoLibr
                             adjustments = nil
                         }
                     case let .compress(adjustmentsValue):
-                        let defaultPreset = TGMediaVideoConversionPreset(rawValue: UInt32(UserDefaults.standard.integer(forKey: "TG_preferredVideoPreset_v0")))
-                        let qualityPreset = MediaQualityPreset(preset: defaultPreset)
                         if let adjustmentsValue = adjustmentsValue {
                             isStory = adjustmentsValue.isStory
-                            let decoded = videoMediaResourceEditorValues(adjustments: adjustmentsValue, alwaysUseModernPipeline: alwaysUseModernPipeline, defaultPreset: qualityPreset)
+                            let decoded = videoMediaResourceEditorValues(adjustments: adjustmentsValue, alwaysUseModernPipeline: alwaysUseModernPipeline, defaultPreset: .compressedDefault)
                             mediaEditorValues = decoded.values
                             adjustments = decoded.legacy
-                        } else {
-//                            if alwaysUseModernPipeline {
-//                                mediaEditorValues = MediaEditorValues(dimensions: dimensions, qualityPreset: qualityPreset)
-//                            }
                         }
                     }
                     let tempFile = EngineTempBox.shared.tempFile(fileName: "video.mp4")
@@ -547,9 +545,6 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
         }
         let filteredPath = filteredPaths.first ?? ""
         
-        let defaultPreset = TGMediaVideoConversionPreset(rawValue: UInt32(UserDefaults.standard.integer(forKey: "TG_preferredVideoPreset_v0")))
-        let qualityPreset = MediaQualityPreset(preset: defaultPreset)
-        
         let isImage = filteredPath.contains(".jpg")
         var isStory = false
         let avAsset: AVAsset?
@@ -582,7 +577,7 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
         var mediaEditorValues: MediaEditorValues?
         if let videoAdjustments = resource.adjustments {
             isStory = videoAdjustments.isStory
-            let decoded = videoMediaResourceEditorValues(adjustments: videoAdjustments, alwaysUseModernPipeline: alwaysUseModernPipeline && !isImage, defaultPreset: qualityPreset)
+            let decoded = videoMediaResourceEditorValues(adjustments: videoAdjustments, alwaysUseModernPipeline: alwaysUseModernPipeline && !isImage, defaultPreset: .compressedDefault)
             mediaEditorValues = decoded.values
             adjustments = decoded.legacy
         }
@@ -1093,7 +1088,7 @@ private extension MediaEditorValues {
         
         var qualityPreset = MediaQualityPreset(preset: legacyAdjustments.preset)
         if qualityPreset == .compressedDefault {
-            qualityPreset = defaultPreset
+            qualityPreset = defaultPreset == .compressedDefault ? MediaQualityPreset(preset: TGMediaVideoConverter.bestAvailablePreset(forDimensions: legacyAdjustments.originalSize)) : defaultPreset
         }
         
         self.init(

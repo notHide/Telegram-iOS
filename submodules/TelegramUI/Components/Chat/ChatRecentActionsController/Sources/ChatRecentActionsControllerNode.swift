@@ -11,7 +11,6 @@ import AccountContext
 import TemporaryCachedPeerDataManager
 import AlertUI
 import PresentationDataUtils
-import OpenInExternalAppUI
 import InstantPageUI
 import HashtagSearchUI
 import StickerPackPreviewUI
@@ -508,9 +507,7 @@ final class ChatRecentActionsControllerNode: ViewControllerTracingNode {
         }, openExternalInstantPage: { _ in
         }, shareCurrentLocation: { _ in }, shareAccountContact: { _ in }, sendBotCommand: { _, _ in }, openInstantPage: { [weak self] message, associatedData in
             if let strongSelf = self, let navigationController = strongSelf.getNavigationController() {
-                if let controller = strongSelf.context.sharedContext.makeInstantPageController(context: strongSelf.context, message: EngineMessage(message), sourcePeerType: associatedData?.automaticDownloadPeerType) {
-                    navigationController.pushViewController(controller)
-                }
+                strongSelf.context.sharedContext.openInstantPage(context: strongSelf.context, message: EngineMessage(message), sourcePeerType: associatedData?.automaticDownloadPeerType, navigationController: navigationController)
             }
         }, openWallpaper: { [weak self] message in
             if let strongSelf = self{
@@ -569,7 +566,6 @@ final class ChatRecentActionsControllerNode: ViewControllerTracingNode {
                 switch action {
                     case let .url(url):
                         var cleanUrl = url
-                        let canOpenIn = availableOpenInOptions(context: strongSelf.context, item: .url(url: url)).count > 1
                         var canAddToReadingList = true
                         let mailtoString = "mailto:"
                         let telString = "tel:"
@@ -586,8 +582,6 @@ final class ChatRecentActionsControllerNode: ViewControllerTracingNode {
                             cleanUrl = String(cleanUrl[cleanUrl.index(cleanUrl.startIndex, offsetBy: telString.distance(from: telString.startIndex, to: telString.endIndex))...])
                             openText = strongSelf.presentationData.strings.Conversation_Call
                             isPhoneNumber = true
-                        } else if canOpenIn {
-                            openText = strongSelf.presentationData.strings.Conversation_FileOpenIn
                         }
                         var items: [ContextMenuItem] = []
                         items.append(.action(ContextMenuActionItem(text: openText, icon: { theme in return generateTintedImage(image: UIImage(bundleImageName: isPhoneNumber ? "Chat/Context Menu/PhoneCall" : "Chat/Context Menu/Browser"), color: theme.contextMenu.primaryColor) }, action: { _, f in
@@ -1515,8 +1509,7 @@ final class ChatRecentActionsControllerNode: ViewControllerTracingNode {
                     case .chatFolder:
                         break
                     case let .instantView(webPage, anchor):
-                        let browserController = strongSelf.context.sharedContext.makeInstantPageController(context: strongSelf.context, webPage: webPage, anchor: anchor, sourceLocation: InstantPageSourceLocation(userLocation: .peer(strongSelf.peer.id), peerType: .channel))
-                        strongSelf.pushController(browserController)
+                        strongSelf.context.sharedContext.openInstantPage(context: strongSelf.context, webPage: webPage, anchor: anchor, sourceLocation: InstantPageSourceLocation(userLocation: .peer(strongSelf.peer.id), peerType: .channel), navigationController: strongSelf.getNavigationController())
                     case let .join(link):
                         let context = strongSelf.context
                         let navigationController = strongSelf.getNavigationController()

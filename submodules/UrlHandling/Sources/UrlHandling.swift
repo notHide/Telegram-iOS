@@ -1388,14 +1388,11 @@ private func resolveInternalUrl(context: AccountContext, url: ParsedInternalUrl)
         case let .webProxy(host, path, secret):
             return .single(.result(.webProxy(host: host, path: path, secret: secret)))
         case let .internalInstantView(url):
-            return resolveInstantViewUrl(account: context.account, url: url)
-            |> map { result in
-                switch result {
-                case .progress:
-                    return .progress
-                case let .result(result):
-                    return .result(result)
-                }
+            // The page the link shows in Instant View is a web page: it opens in the browser.
+            if let pageUrl = URLComponents(string: url)?.queryItems?.first(where: { $0.name == "url" })?.value, pageUrl.lowercased().hasPrefix("http://") || pageUrl.lowercased().hasPrefix("https://") {
+                return .single(.result(.externalUrl(pageUrl)))
+            } else {
+                return .single(.result(.externalUrl(url)))
             }
         case let .confirmationCode(code):
             return .single(.result(.confirmationCode(code)))
@@ -1758,14 +1755,6 @@ public func resolveUrlImpl(context: AccountContext, peerId: EnginePeer.Id?, url:
                         } else {
                             return .single(.result(.externalUrl(url)))
                         }
-                    }
-                }
-            }
-            for basePath in baseTelegraPhPaths {
-                for scheme in schemes {
-                    let basePrefix = scheme + basePath
-                    if url.lowercased().hasPrefix(basePrefix) {
-                        return resolveInstantViewUrl(account: context.account, url: url)
                     }
                 }
             }

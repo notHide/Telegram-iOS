@@ -19,7 +19,6 @@ import ChatRichTextEditorComposer
 import SaveToCameraRoll
 import SafariServices
 import LocationUI
-import OpenInExternalAppUI
 import GalleryUI
 import TextFormat
 import UrlWhitelist
@@ -96,7 +95,6 @@ final class BrowserInstantPageContent: UIView, BrowserContent, UIScrollViewDeleg
     
     private var webpageDisposable: Disposable?
     private let hiddenMediaDisposable = MetaDisposable()
-    private let loadWebpageDisposable = MetaDisposable()
     private let resolveUrlDisposable = MetaDisposable()
     private let updateLayoutDisposable = MetaDisposable()
     private let updateExternalMediaDimensionsDisposable = MetaDisposable()
@@ -209,7 +207,6 @@ final class BrowserInstantPageContent: UIView, BrowserContent, UIScrollViewDeleg
     deinit {
         self.webpageDisposable?.dispose()
         self.hiddenMediaDisposable.dispose()
-        self.loadWebpageDisposable.dispose()
         self.resolveUrlDisposable.dispose()
         self.updateLayoutDisposable.dispose()
         self.updateExternalMediaDimensionsDisposable.dispose()
@@ -1464,37 +1461,18 @@ final class BrowserInstantPageContent: UIView, BrowserContent, UIScrollViewDeleg
         self.loadProgress.set(0.0)
         self.loadProgress.set(0.02)
     
-        self.loadWebpageDisposable.set(nil)
         self.resolveUrlDisposable.set((self.context.sharedContext.resolveUrl(context: self.context, peerId: nil, url: baseUrl, skipUrlAuth: true)
         |> deliverOnMainQueue).start(next: { [weak self] result in
             if let strongSelf = self {
                 strongSelf.loadProgress.set(0.07)
                 switch result {
                     case let .externalUrl(externalUrl):
-                        if let webpageId = url.webpageId {
-                            var anchor: String?
-                            if let anchorRange = externalUrl.range(of: "#") {
-                                anchor = String(externalUrl[anchorRange.upperBound...])
-                            }
-                            strongSelf.loadWebpageDisposable.set((webpagePreviewWithProgress(account: strongSelf.context.account, urls: [externalUrl], webpageId: webpageId)
-                            |> deliverOnMainQueue).start(next: { result in
-                                if let strongSelf = self {
-                                    switch result {
-                                        case let .result(webpageResult):
-                                            if let webpageResult = webpageResult, case .Loaded = webpageResult.webpage.content {
-                                                strongSelf.loadProgress.set(1.0)
-                                                strongSelf.pushContent(.instantPage(webPage: webpageResult.webpage, anchor: anchor, sourceLocation: strongSelf.sourceLocation, preloadedResources: nil), nil)
-                                            }
-                                            break
-                                        case let .progress(progress):
-                                            strongSelf.loadProgress.set(CGFloat(0.07 + progress * (1.0 - 0.07)))
-                                    }
-                                }
-                            }))
-                        } else {
-                            strongSelf.loadProgress.set(1.0)
-                            strongSelf.pushContent(.webPage(url: externalUrl), nil)
+                        strongSelf.loadProgress.set(1.0)
+                        var externalUrl = externalUrl
+                        if let anchorRange = url.url.range(of: "#"), !externalUrl.contains("#") {
+                            externalUrl += url.url[anchorRange.lowerBound...]
                         }
+                        strongSelf.openAppUrl(externalUrl)
                     case let .instantView(webpage, anchor):
                         strongSelf.loadProgress.set(1.0)
                         strongSelf.pushContent(.instantPage(webPage: webpage, anchor: anchor, sourceLocation: strongSelf.sourceLocation, preloadedResources: nil), nil)
@@ -1548,23 +1526,6 @@ final class BrowserInstantPageContent: UIView, BrowserContent, UIScrollViewDeleg
         }))
     }
     
-    private func openUrlIn(_ url: InstantPageUrlItem) {
-        var baseUrl = url.url
-        if !baseUrl.hasPrefix("http://") && !baseUrl.hasPrefix("https://") {
-            if let updatedUrl = URL(string: baseUrl, relativeTo: URL(string: "/", relativeTo: URL(string: self.url))) {
-                baseUrl = updatedUrl.absoluteString
-            }
-        }
-        
-        let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
-        let actionSheet = OpenInOptionsScreen(context: self.context, item: .url(url: baseUrl), openUrl: { [weak self] url in
-            if let self {
-                self.context.sharedContext.openExternalUrl(context: self.context, urlContext: .generic, url: url, forceExternal: true, presentationData: presentationData, navigationController: nil, dismissInput: {})
-            }
-        })
-        self.push(actionSheet)
-    }
-        
     private func openMedia(_ media: InstantPageMedia) {
         guard let items = self.currentLayout?.items, let (webPage, _) = self.webPage else {
             return
@@ -1750,8 +1711,7 @@ final class BrowserInstantPageContent: UIView, BrowserContent, UIScrollViewDeleg
                                     }
                                 }
                                 
-                                let canOpenIn = availableOpenInOptions(context: self.context, item: .url(url: baseUrl)).count > 1
-                                let openText = canOpenIn ? self.presentationData.strings.Conversation_FileOpenIn : self.presentationData.strings.Conversation_LinkDialogOpen
+                                let openText = self.presentationData.strings.Conversation_LinkDialogOpen
                                 let presentationData = self.presentationData
                                 var items: [ContextMenuItem] = []
                                 items.append(.action(ContextMenuActionItem(text: displayUrlRevealingLoginPart(baseUrl) ?? baseUrl, textLayout: .multiline, textFont: .small, icon: { _ in return nil }, action: nil as ((ContextMenuActionItem.Action) -> Void)?)))
@@ -1761,11 +1721,7 @@ final class BrowserInstantPageContent: UIView, BrowserContent, UIScrollViewDeleg
                                 }, action: { [weak self] _, f in
                                     f(.default)
                                     if let strongSelf = self {
-                                        if canOpenIn {
-                                            strongSelf.openUrlIn(url)
-                                        } else {
-                                            strongSelf.openUrl(url)
-                                        }
+                                        strongSelf.openUrl(url)
                                     }
                                 })))
                                 items.append(.action(ContextMenuActionItem(text: presentationData.strings.ShareMenu_CopyShareLink, icon: { theme in
@@ -2048,8 +2004,6 @@ final class BrowserInstantPageContent: UIView, BrowserContent, UIScrollViewDeleg
         
         let controller = InstantPageReferenceController(context: self.context, sourceLocation: self.sourceLocation, theme: theme, webPage: webPage, instantPage: instantPage, anchorText: anchorText, openUrl: { [weak self] url in
             self?.openUrl(url)
-        }, openUrlIn: { [weak self] url in
-            self?.openUrlIn(url)
         }, present: { [weak self] c, a in
             self?.present(c, a)
         })

@@ -97,7 +97,6 @@ swift_library(
         "//submodules/MediaPickerUI",
         "//submodules/MediaResources",
         "//submodules/MetalEngine",
-        "//submodules/OpenInExternalAppUI",
         "//submodules/OverlayStatusController",
         "//submodules/Pasteboard",
         "//submodules/PeerInfoUI",

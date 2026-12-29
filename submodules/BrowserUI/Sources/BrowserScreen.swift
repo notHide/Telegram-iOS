@@ -11,7 +11,6 @@ import ContextUI
 import UndoUI
 import BundleIconComponent
 import TelegramUIPreferences
-import OpenInExternalAppUI
 import MultilineTextComponent
 import MinimizedContainer
 import InstantPageUI
@@ -1257,24 +1256,11 @@ public class BrowserScreen: ViewController, MinimizableController {
 
             self.view.endEditing(true)
             
-            let settings = context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.webBrowserSettings])
-            |> take(1)
-            |> map { sharedData -> WebBrowserSettings in
-                if let current = sharedData.entries[ApplicationSpecificSharedDataKeys.webBrowserSettings]?.get(WebBrowserSettings.self) {
-                    return current
-                } else {
-                    return WebBrowserSettings.defaultSettings
-                }
-            }
-            
             let source: ContextContentSource = .reference(BrowserReferenceContentSource(controller: controller, sourceView: BrowserNavigationBarComponent.menuSourceView(itemView: referenceView)))
             
-            let items: Signal<ContextController.Items, NoError> = combineLatest(
-                queue: Queue.mainQueue(),
-                settings,
-                content.state
-            )
-            |> map { [weak self] settings, contentState -> ContextController.Items in
+            let items: Signal<ContextController.Items, NoError> = content.state
+            |> deliverOnMainQueue
+            |> map { [weak self] contentState -> ContextController.Items in
                 guard let self, let layout = self.validLayout?.0 else {
                     return ContextController.Items(content: .list([]))
                 }
@@ -1301,27 +1287,7 @@ public class BrowserScreen: ViewController, MinimizableController {
                     }
                 )
                 
-                var defaultWebBrowser: String? = settings.defaultWebBrowser
-                if defaultWebBrowser == nil || defaultWebBrowser == "inApp" || defaultWebBrowser == "inAppSafari" {
-                    defaultWebBrowser = "safari"
-                }
-                
                 let url = contentState.url
-                let openInOptions = availableOpenInOptions(context: self.context, item: .url(url: url))
-                let openInTitle: String
-                let openInUrl: String
-                if let option = openInOptions.first(where: { $0.identifier == defaultWebBrowser }) {
-                    openInTitle = option.title
-                    if case let .openUrl(url) = option.action() {
-                        openInUrl = url
-                    } else {
-                        openInUrl = url
-                    }
-                } else {
-                    openInTitle = "Safari"
-                    openInUrl = url
-                }
-                
                 let canOpenIn = !(self.contentState?.url.hasPrefix("tonsite") ?? false)
                 let toolbarMode = self.toolbarMode
                 var canShare = true
@@ -1357,9 +1323,9 @@ public class BrowserScreen: ViewController, MinimizableController {
                 
                 if toolbarMode != .markdown && [.webPage, .instantPage].contains(contentState.contentType) {
                     if !layout.metrics.isTablet && canOpenIn {
-                        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.InstantPage_OpenInBrowser(openInTitle).string, icon: { theme in return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Browser"), color: theme.contextMenu.primaryColor) }, action: { [weak self] (controller, action) in
+                        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Chat_ContextMenu_OpenInBrowser, icon: { theme in return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Browser"), color: theme.contextMenu.primaryColor) }, action: { [weak self] (controller, action) in
                             if let self {
-                                self.context.sharedContext.applicationBindings.openUrl(openInUrl)
+                                self.context.sharedContext.applicationBindings.openUrl(url)
                             }
                             action(.default)
                         })))

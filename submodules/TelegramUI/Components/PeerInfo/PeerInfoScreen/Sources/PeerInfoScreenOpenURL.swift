@@ -4,7 +4,6 @@ import Display
 import AccountContext
 import SwiftSignalKit
 import TelegramCore
-import OpenInExternalAppUI
 import PresentationDataUtils
 import OverlayStatusController
 import HashtagSearchUI
@@ -83,16 +82,6 @@ extension PeerInfoScreenNode {
         }, progress: nil, alertDisplayUpdated: nil, concealedAlertOption: nil)
     }
     
-    func openUrlIn(_ url: String) {
-        let actionSheet = OpenInOptionsScreen(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, item: .url(url: url), openUrl: { [weak self] url in
-            if let strongSelf = self, let navigationController = strongSelf.controller?.navigationController as? NavigationController {
-                strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: url, forceExternal: true, presentationData: strongSelf.presentationData, navigationController: navigationController, dismissInput: {
-                })
-            }
-        })
-        self.controller?.push(actionSheet)
-    }
-
     func openPeerMention(_ name: String, navigation: ChatControllerInteractionNavigateToPeer = .default) {
         let disposable: MetaDisposable
         if let resolvePeerByNameDisposable = self.resolvePeerByNameDisposable {

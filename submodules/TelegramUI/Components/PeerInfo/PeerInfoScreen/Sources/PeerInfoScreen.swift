@@ -26,7 +26,6 @@ import SearchBarNode
 import SearchUI
 import ContextUI
 import AlertComponent
-import OpenInExternalAppUI
 import SafariServices
 import GalleryUI
 import LegacyUI
@@ -1195,9 +1194,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
             
             if let foundGalleryMessage = foundGalleryMessage {
-                if let controller = strongSelf.context.sharedContext.makeInstantPageController(context: strongSelf.context, message: foundGalleryMessage, sourcePeerType: associatedData?.automaticDownloadPeerType) {
-                    navigationController.pushViewController(controller)
-                }
+                strongSelf.context.sharedContext.openInstantPage(context: strongSelf.context, message: foundGalleryMessage, sourcePeerType: associatedData?.automaticDownloadPeerType, navigationController: navigationController)
             }
         }, openWallpaper: { _ in
         }, openTheme: { _ in
@@ -1223,8 +1220,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             strongSelf.view.endEditing(true)
             switch content {
             case let .url(url):
-                let canOpenIn = availableOpenInOptions(context: strongSelf.context, item: .url(url: url)).count > 1
-                let openText = canOpenIn ? strongSelf.presentationData.strings.Conversation_FileOpenIn : strongSelf.presentationData.strings.Conversation_LinkDialogOpen
+                let openText = strongSelf.presentationData.strings.Conversation_LinkDialogOpen
                 
                 var items: [ContextMenuItem] = []
                 items.append(.action(ContextMenuActionItem(text: openText, icon: { theme in
@@ -1232,18 +1228,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 }, action: { _, f in
                     f(.default)
                     if let strongSelf = self {
-                        if canOpenIn {
-                            let actionSheet = OpenInOptionsScreen(context: strongSelf.context, updatedPresentationData: strongSelf.controller?.updatedPresentationData, item: .url(url: url), openUrl: { [weak self] url in
-                                if let strongSelf = self, let navigationController = strongSelf.controller?.navigationController as? NavigationController {
-                                    strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: url, forceExternal: true, presentationData: strongSelf.presentationData, navigationController: navigationController, dismissInput: {
-                                    })
-                                }
-                            })
-                            strongSelf.view.endEditing(true)
-                            strongSelf.controller?.push(actionSheet)
-                        } else {
-                            strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: url, forceExternal: true, presentationData: strongSelf.presentationData, navigationController: strongSelf.controller?.navigationController as? NavigationController, dismissInput: {})
-                        }
+                        strongSelf.openUrl(url: url, concealed: false, external: false)
                     }
                 })))
                 items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.ShareMenu_CopyShareLink, icon: { theme in

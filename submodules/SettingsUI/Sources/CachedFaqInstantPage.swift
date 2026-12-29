@@ -55,9 +55,8 @@ func faqSearchableItems(context: AccountContext, resolvedUrl: Signal<ResolvedUrl
                                                 alternate: [],
                                                 icon: .faq,
                                                 breadcrumbs: [strings.SettingsSearch_FAQ, currentSection],
-                                                present: { context, _, present in          
-                                                let controller = context.sharedContext.makeInstantPageController(context: context, webPage: webPage, anchor: anchor, sourceLocation: InstantPageSourceLocation(userLocation: .other, peerType: .channel))
-                                                present(.push, controller)
+                                                present: { context, navigationController, _ in
+                                                context.sharedContext.openInstantPage(context: context, webPage: webPage, anchor: anchor, sourceLocation: InstantPageSourceLocation(userLocation: .other, peerType: .channel), navigationController: navigationController)
                                             })
                                             if index == 1 {
                                                 results.insert(item, at: 0)

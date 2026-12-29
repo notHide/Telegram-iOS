@@ -172,6 +172,36 @@ final class WebView: WKWebView {
     }
 }
 
+// `.linkActivated` also covers a script's `a.click()` and the redirects that follow a click, so a link counts as tapped
+// only when the user has just tapped the page. Each tap counts once.
+final class BrowserLinkTapTracker: NSObject, UIGestureRecognizerDelegate {
+    private var tapTimestamp: Double?
+
+    func attach(to view: UIView) {
+        let recognizer = UITapGestureRecognizer(target: self, action: #selector(self.tapped))
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        view.addGestureRecognizer(recognizer)
+    }
+
+    @objc private func tapped() {
+        self.tapTimestamp = CACurrentMediaTime()
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return true
+    }
+
+    func consumeLinkTap(for navigationAction: WKNavigationAction) -> Bool {
+        guard navigationAction.navigationType == .linkActivated, navigationAction.targetFrame == nil || navigationAction.targetFrame?.isMainFrame == true, let tapTimestamp = self.tapTimestamp else {
+            return false
+        }
+        self.tapTimestamp = nil
+        return CACurrentMediaTime() < tapTimestamp + 2.0
+    }
+}
+
 private class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     private let f: (WKScriptMessage) -> ()
     
@@ -207,6 +237,7 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
     private var presentationData: PresentationData
     
     let webView: WebView
+    private let linkTapTracker = BrowserLinkTapTracker()
     var readability: Readability?
     
     private let errorView: ComponentHostView<Empty>
@@ -352,6 +383,7 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
         self.webView.scrollView.delegate = self
         self.webView.scrollView.clipsToBounds = false
 
+        self.linkTapTracker.attach(to: self.webView)
         self.webView.navigationDelegate = self
         self.webView.uiDelegate = self
         self.webView.addObserver(self, forKeyPath: #keyPath(WKWebView.title), options: [], context: nil)
@@ -924,6 +956,21 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
         }
     }
 
+    // Pages open in the system browser when the user taps their link; TON sites and anchors of the current page stay here.
+    private func openTappedWebLink(_ navigationAction: WKNavigationAction) -> Bool {
+        guard self.linkTapTracker.consumeLinkTap(for: navigationAction), let url = navigationAction.request.url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
+            return false
+        }
+        if isTelegramMeLink(url.absoluteString) || url.host?.lowercased().hasSuffix(".ton") == true {
+            return false
+        }
+        if url.fragment != nil, let currentUrl = self.webView.url, url.absoluteString.components(separatedBy: "#")[0] == currentUrl.absoluteString.components(separatedBy: "#")[0] {
+            return false
+        }
+        self.openAppUrl(url.absoluteString)
+        return true
+    }
+
     private func updatePendingMainFrameUrl(for navigationAction: WKNavigationAction) {
         guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
             return
@@ -953,6 +1000,8 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
                         self.minimizeBeforeOpening(url)
                     }
                     self.openAppUrl(url)
+                } else if self.openTappedWebLink(navigationAction) {
+                    decisionHandler(.cancel, preferences)
                 } else {
                     if let scheme = navigationAction.request.url?.scheme?.lowercased(), !["http", "https", "tonsite", "about"].contains(scheme) {
                         decisionHandler(.cancel, preferences)
@@ -1003,6 +1052,8 @@ final class BrowserWebContent: UIView, BrowserContent, WKNavigationDelegate, WKU
                 decisionHandler(.cancel)
                 self.minimizeBeforeOpening(url)
                 self.openAppUrl(url)
+            } else if self.openTappedWebLink(navigationAction) {
+                decisionHandler(.cancel)
             } else {
                 self.updatePendingMainFrameUrl(for: navigationAction)
                 decisionHandler(.allow)

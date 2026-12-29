@@ -2087,9 +2087,6 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             }
             
             controller.completed = true
-            if !isPasteboard {
-                chatMediaSendPersistHighQualityPhoto(legacyContext.isHighQualityPhoto)
-            }
             let context = controller.context
             var isSecretChat = false
             if case .secretChat = controller.peer {
@@ -3028,11 +3025,6 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             }
         }
         self.interaction?.displayLivePhotoIcon = displayLivePhotoIcon
-        
-        let highQualityPhoto = UserDefaults.standard.bool(forKey: "TG_photoHighQuality_v0")
-        if highQualityPhoto {
-            self.interaction?.editingState.setHighQualityPhoto(highQualityPhoto)
-        }
         
         self.interaction?.selectionState?.grouping = true
         

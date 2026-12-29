@@ -1223,23 +1223,7 @@ static TGMediaLivePhotoMode TGMediaPickerGalleryResolvedLivePhotoMode(NSNumber *
         if (isPhoto) {
             isHd = _editingContext.isHighQualityPhoto;
         } else {
-            TGMediaVideoConversionPreset adjustmentsPreset = TGMediaVideoConversionPresetCompressedDefault;
-            if ([adjustments isKindOfClass:[TGMediaVideoEditAdjustments class]])
-                adjustmentsPreset = ((TGMediaVideoEditAdjustments *)adjustments).preset;
-            
-            if (adjustmentsPreset != TGMediaVideoConversionPresetCompressedDefault)
-            {
-                preset = adjustmentsPreset;
-            }
-            else
-            {
-                NSNumber *presetValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"TG_preferredVideoPreset_v0"];
-                if (presetValue != nil)
-                    preset = (TGMediaVideoConversionPreset)[presetValue integerValue];
-                else
-                    preset = TGMediaVideoConversionPresetCompressedMedium;
-            }
-            
+            preset = [TGMediaVideoConverter presetFromAdjustments:(TGVideoEditAdjustments *)adjustments];
             TGMediaVideoConversionPreset bestPreset = [TGMediaVideoConverter bestAvailablePresetForDimensions:dimensions];
             if (preset > bestPreset)
                 preset = bestPreset;

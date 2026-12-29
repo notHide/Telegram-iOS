@@ -706,10 +706,7 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
     }
 
     private func openInstantPage(message: EngineMessage) {
-        guard let navigationController = self.controller?.navigationController as? NavigationController, let pageController = self.context.sharedContext.makeInstantPageController(context: self.context, message: message, sourcePeerType: nil) else {
-            return
-        }
-        navigationController.pushViewController(pageController)
+        self.context.sharedContext.openInstantPage(context: self.context, message: message, sourcePeerType: nil, navigationController: self.controller?.navigationController as? NavigationController)
     }
 
     override func didLoad() {

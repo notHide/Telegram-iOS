@@ -33,7 +33,7 @@ public struct ChatMediaEditorResult {
     }
 }
 
-public let chatMediaEditorSendsForceHd = false
+public let chatMediaEditorSendsForceHd = true
 
 public func chatMediaEditorImageMaxSide(forceHd: Bool) -> CGFloat {
     return forceHd ? 2560.0 : 1280.0

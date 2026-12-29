@@ -43,6 +43,9 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
                 if let webPage = strongSelf.webPage, case let .Loaded(content) = webPage.content {
                     if let _ = content.instantPage {
                         if instantPageType(of: content) != .album {
+                            if strongSelf.isFromSuspiciousSender(item) {
+                                return
+                            }
                             item.controllerInteraction.openInstantPage(item.message, item.associatedData)
                             return
                         }
@@ -53,7 +56,7 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
                         item.controllerInteraction.openTheme(item.message)
                         return
                     } else {
-                        if content.embedUrl == nil && (content.title != nil || content.text != nil) && content.story == nil {
+                        if (content.embedUrl != nil || content.title != nil || content.text != nil) && content.story == nil {
                             var shouldOpenUrl = true
                             if let file = content.file {
                                 if file.isVideo {
@@ -181,7 +184,7 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
                     isConcealed = false
                 }
             }
-            return ChatMessageBubbleContentTapAction(content: .url(ChatMessageBubbleContentTapAction.Url(url: content.url, concealed: isConcealed, allowInlineWebpageResolution: true)), hasLongTapAction: false, activate: { [weak self] in
+            return ChatMessageBubbleContentTapAction(content: .url(ChatMessageBubbleContentTapAction.Url(url: content.url, concealed: isConcealed)), hasLongTapAction: false, activate: { [weak self] in
                 guard let self else {
                     return nil
                 }

@@ -2073,8 +2073,6 @@ static UIView<TGPhotoToolbarViewProtocol> *TGPhotoEditorCreatePhotoToolbarView(i
         TGPhotoQualityController *qualityController = (TGPhotoQualityController *)_currentTabController;
         _photoEditor.preset = qualityController.preset;
         saving = false;
-        
-        [[NSUserDefaults standardUserDefaults] setObject:@(qualityController.preset) forKey:@"TG_preferredVideoPreset_v0"];
     } else if ([_currentTabController isKindOfClass:[TGPhotoAvatarPreviewController class]])
     {
         videoStartValue = _dotPosition;

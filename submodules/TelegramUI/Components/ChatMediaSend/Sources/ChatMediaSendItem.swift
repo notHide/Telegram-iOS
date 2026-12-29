@@ -28,6 +28,7 @@ public struct ChatMediaSendItem {
     var preparedLivePhoto: ChatMediaSendPreparedLivePhoto?
     var preparedAnimatedPhoto: ChatMediaSendPreparedAnimatedPhoto?
     var rendersCameraRollStill = false
+    var rendersHdLivePhoto = false
 
     public init(uniqueId: String, source: Source, values: MediaEditorValues? = nil, renderedImage: UIImage? = nil, thumbnail: UIImage? = nil, coverImage: UIImage? = nil, stickers: [TelegramMediaFile] = [], options: ChatMediaSendItemOptions, fileName: String? = nil) {
         self.uniqueId = uniqueId

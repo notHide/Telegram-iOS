@@ -7,6 +7,22 @@ import TelegramPresentationData
 import TelegramUIPreferences
 import AccountContext
 
+/// The address of the web page `webPage` shows, at `anchor`; nil for a page without one, which only Telegram can show.
+public func instantPageExternalUrl(webPage: TelegramMediaWebpage, anchor: String?) -> String? {
+    guard case let .Loaded(content) = webPage.content else {
+        return nil
+    }
+    let lowercasedUrl = content.url.lowercased()
+    guard lowercasedUrl.hasPrefix("http://") || lowercasedUrl.hasPrefix("https://") else {
+        return nil
+    }
+    guard let anchor, !anchor.isEmpty else {
+        return content.url
+    }
+    let baseUrl = content.url.range(of: "#").map { String(content.url[..<$0.lowerBound]) } ?? content.url
+    return baseUrl + "#" + anchor
+}
+
 public func instantPageAndAnchor(message: EngineMessage) -> (TelegramMediaWebpage, String?)? {
     for media in message.media {
         if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {

@@ -9,7 +9,6 @@ import AccountContext
 import UrlEscaping
 import PassportUI
 import UrlHandling
-import OpenInExternalAppUI
 import BrowserUI
 import OverlayStatusController
 import PresentationDataUtils
@@ -252,68 +251,14 @@ private func handleInternetUrl(
         if let host = parsedUrl.host, telegramMeHosts.contains(host) {
             handleInternalUrl(parsedUrl.absoluteString)
         } else {
-            let settings = combineLatest(
-                context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.webBrowserSettings]),
-                context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.webBrowserSettings))
-            )
-            |> take(1)
-            |> map { sharedData, accountSettingsEntry -> (WebBrowserSettings, AccountWebBrowserSettings) in
-                let localSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.webBrowserSettings]?.get(WebBrowserSettings.self) ?? WebBrowserSettings.defaultSettings
-                let accountSettings = accountSettingsEntry?.get(AccountWebBrowserSettings.self) ?? AccountWebBrowserSettings.defaultSettings
-                return (localSettings, accountSettings)
+            // Only Telegram opens TON sites; every other page goes to the system's default browser.
+            let isTonSite = urlScheme == "tonsite" || parsedUrl.host?.lowercased().hasSuffix(".ton") == true
+            if isTonSite {
+                let controller = BrowserScreen(context: context, subject: .webPage(url: parsedUrl.absoluteString))
+                navigationController?.pushViewController(controller)
+            } else {
+                context.sharedContext.applicationBindings.openUrl(parsedUrl.absoluteString)
             }
-            
-            let _ = (settings
-            |> deliverOnMainQueue).startStandalone(next: { settings in
-                let localSettings = settings.0
-                let accountSettings = settings.1
-                
-                var isTonSite = false
-                if let host = parsedUrl.host, host.lowercased().hasSuffix(".ton") {
-                    isTonSite = true
-                } else if let scheme = parsedUrl.scheme, scheme.lowercased().hasPrefix("tonsite") {
-                    isTonSite = true
-                }
-                
-                var isExceptedDomain = false
-                let host = ".\((parsedUrl.host ?? "").lowercased())"
-                let exceptions = accountSettings.openExternalBrowser ? accountSettings.inAppExceptions : accountSettings.externalExceptions
-                for exception in exceptions {
-                    if host.hasSuffix(".\(exception.domain.lowercased())") {
-                        isExceptedDomain = true
-                        break
-                    }
-                }
-                
-                let shouldOpenInApp: Bool
-                if isTonSite {
-                    shouldOpenInApp = true
-                } else if accountSettings.openExternalBrowser {
-                    shouldOpenInApp = isExceptedDomain
-                } else {
-                    shouldOpenInApp = !isExceptedDomain
-                }
-                
-                if shouldOpenInApp {
-                    let controller = BrowserScreen(context: context, subject: .webPage(url: parsedUrl.absoluteString))
-                    navigationController?.pushViewController(controller)
-                } else {
-                    let openInOptions = availableOpenInOptions(context: context, item: .url(url: originalUrl))
-                    var defaultWebBrowser = localSettings.defaultWebBrowser
-                    if defaultWebBrowser == nil || defaultWebBrowser == "inApp" || defaultWebBrowser == "inAppSafari" {
-                        defaultWebBrowser = "safari"
-                    }
-                    if let option = openInOptions.first(where: { $0.identifier == defaultWebBrowser }) {
-                        if case let .openUrl(openInUrl) = option.action() {
-                            context.sharedContext.applicationBindings.openUrl(openInUrl)
-                        } else {
-                            context.sharedContext.applicationBindings.openUrl(originalUrl)
-                        }
-                    } else {
-                        context.sharedContext.applicationBindings.openUrl(originalUrl)
-                    }
-                }
-            })
         }
     } else {
         context.sharedContext.applicationBindings.openUrl(originalUrl)
@@ -361,9 +306,9 @@ private func makeTelegramUrl(_ path: String, queryItems: [URLQueryItem] = []) ->
 }
 
 func openExternalUrlImpl(context: AccountContext, urlContext: OpenURLContext, url: String, forceExternal: Bool, presentationData: PresentationData, navigationController: NavigationController?, dismissInput: @escaping () -> Void) {
-    // A login part hides the host a link opens (see `externalUrlWithLoginPart`). Every external link leaves through
-    // here, whoever opens it, so here it is confirmed, unless a prompt that showed the real host was just accepted.
-    if let loginPartUrl = externalUrlWithLoginPart(url), !consumeLoginPartConfirmation(loginPartUrl) {
+    // A login part hides the host a link opens (see `externalUrlWithLoginPart`). A link to another app's scheme is
+    // confirmed here, whoever opens it, unless a prompt that showed the real host was just accepted.
+    if !opensWithoutConfirmation(url), let loginPartUrl = externalUrlWithLoginPart(url), !consumeLoginPartConfirmation(loginPartUrl) {
         let controller = openLinkConfirmationController(
             context: context,
             presentationData: presentationData,
@@ -1071,30 +1016,5 @@ private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURL
         )
     }
     
-    if let scheme = parsedUrl.scheme, internetSchemes.contains(scheme) {
-        if let host = parsedUrl.host, telegramMeHosts.contains(host) {
-            continueHandling()
-        } else {
-            if isTelegramWebShortLink(parsedUrl.absoluteString) {
-                handleInternetUrl(
-                    parsedUrl: parsedUrl,
-                    originalUrl: url,
-                    context: context,
-                    presentationData: presentationData,
-                    navigationController: navigationController,
-                    handleInternalUrl: handleInternalUrl
-                )
-            } else if isTelegraPhLink(parsedUrl.absoluteString) {
-                continueHandling()
-            } else {
-                context.sharedContext.applicationBindings.openUniversalUrl(url, TelegramApplicationOpenUrlCompletion(completion: { success in
-                    if !success {
-                        continueHandling()
-                    }
-                }))
-            }
-        }
-    } else {
-        continueHandling()
-    }
+    continueHandling()
 }

@@ -351,11 +351,11 @@ extension HarnessSharedAccountContext {
     public func openAddPeerMembers(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?, parentController: ViewController, groupPeer: EnginePeer, selectAddMemberDisposable: MetaDisposable, addMemberDisposable: MetaDisposable) {
         fatalError("harness: SharedAccountContext.openAddPeerMembers is not provided")
     }
-    public func makeInstantPageController(context: AccountContext, message: EngineMessage, sourcePeerType: MediaAutoDownloadPeerType?) -> ViewController? {
-        fatalError("harness: SharedAccountContext.makeInstantPageController is not provided")
+    public func openInstantPage(context: AccountContext, message: EngineMessage, sourcePeerType: MediaAutoDownloadPeerType?, navigationController: NavigationController?) {
+        fatalError("harness: SharedAccountContext.openInstantPage is not provided")
     }
-    public func makeInstantPageController(context: AccountContext, webPage: TelegramMediaWebpage, anchor: String?, sourceLocation: InstantPageSourceLocation) -> ViewController {
-        fatalError("harness: SharedAccountContext.makeInstantPageController is not provided")
+    public func openInstantPage(context: AccountContext, webPage: TelegramMediaWebpage, anchor: String?, sourceLocation: InstantPageSourceLocation, navigationController: NavigationController?) {
+        fatalError("harness: SharedAccountContext.openInstantPage is not provided")
     }
     public func openChatWallpaper(context: AccountContext, message: EngineMessage, present: @escaping (ViewController, Any?) -> Void) {
         fatalError("harness: SharedAccountContext.openChatWallpaper is not provided")

@@ -10,7 +10,6 @@ import TelegramUIPreferences
 import AccountContext
 import SaveToCameraRoll
 import GalleryUI
-import OpenInExternalAppUI
 import LocationUI
 import UndoUI
 import ContextUI
@@ -77,7 +76,6 @@ final class InstantPageControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private var isDeceleratingBecauseOfDragging = false
     
     private let resolveUrlDisposable = MetaDisposable()
-    private let loadWebpageDisposable = MetaDisposable()
     
     private let loadProgress = ValuePromise<CGFloat>(1.0, ignoreRepeated: true)
     private let loadProgressDisposable = MetaDisposable()
@@ -227,7 +225,6 @@ final class InstantPageControllerNode: ASDisplayNode, ASScrollViewDelegate {
     
     deinit {
         self.resolveUrlDisposable.dispose()
-        self.loadWebpageDisposable.dispose()
         self.loadProgressDisposable.dispose()
         self.updateExternalMediaDimensionsDisposable.dispose()
     }
@@ -1461,16 +1458,10 @@ final class InstantPageControllerNode: ASDisplayNode, ASScrollViewDelegate {
                             }
                         case .longTap:
                             if let theme = self.theme, let url = self.urlForTapLocation(location) {
-                                let canOpenIn = availableOpenInOptions(context: self.context, item: .url(url: url.url)).count > 1
-                                let openText = canOpenIn ? self.strings.Conversation_FileOpenIn : self.strings.Conversation_LinkDialogOpen
                                 let presentationData = instantPageLinkContextMenuPresentationData(context: self.context, theme: theme)
-                                let items = instantPageLinkContextMenuItems(presentationData: presentationData, url: url.url, openText: openText, open: { [weak self] in
+                                let items = instantPageLinkContextMenuItems(presentationData: presentationData, url: url.url, openText: self.strings.Conversation_LinkDialogOpen, open: { [weak self] in
                                     if let strongSelf = self {
-                                        if canOpenIn {
-                                            strongSelf.openUrlIn(url)
-                                        } else {
-                                            strongSelf.openUrl(url)
-                                        }
+                                        strongSelf.openUrl(url)
                                     }
                                 })
                                 let sourceView: UIView = recognizer.view ?? self.view
@@ -1635,8 +1626,6 @@ final class InstantPageControllerNode: ASDisplayNode, ASScrollViewDelegate {
         
         let controller = InstantPageReferenceController(context: self.context, sourceLocation: self.sourceLocation, theme: theme, webPage: webPage, instantPage: instantPage, anchorText: anchorText, openUrl: { [weak self] url in
             self?.openUrl(url)
-        }, openUrlIn: { [weak self] url in
-            self?.openUrlIn(url)
         }, present: { [weak self] c, a in
             self?.present(c, a)
         })
@@ -1713,39 +1702,16 @@ final class InstantPageControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.loadProgress.set(0.0)
         self.loadProgress.set(0.02)
     
-        self.loadWebpageDisposable.set(nil)
         self.resolveUrlDisposable.set((self.context.sharedContext.resolveUrl(context: self.context, peerId: nil, url: url.url, skipUrlAuth: true)
         |> deliverOnMainQueue).start(next: { [weak self] result in
             if let strongSelf = self {
                 strongSelf.loadProgress.set(0.07)
                 switch result {
                     case let .externalUrl(externalUrl):
-                        if let webpageId = url.webpageId {
-                            var anchor: String?
-                            if let anchorRange = externalUrl.range(of: "#") {
-                                anchor = String(externalUrl[anchorRange.upperBound...])
-                            }
-                            strongSelf.loadWebpageDisposable.set((webpagePreviewWithProgress(account: strongSelf.context.account, urls: [externalUrl], webpageId: webpageId)
-                            |> deliverOnMainQueue).start(next: { result in
-                                if let strongSelf = self {
-                                    switch result {
-                                        case let .result(webpageResult):
-                                            if let webpageResult = webpageResult, case .Loaded = webpageResult.webpage.content {
-                                                strongSelf.loadProgress.set(1.0)
-                                                strongSelf.pushController(InstantPageController(context: strongSelf.context, webPage: webpageResult.webpage, sourceLocation: strongSelf.sourceLocation, anchor: anchor))
-                                            }
-                                            break
-                                        case let .progress(progress):
-                                            strongSelf.loadProgress.set(CGFloat(0.07 + progress * (1.0 - 0.07)))
-                                    }
-                                }
-                            }))
-                        } else {
-                            strongSelf.loadProgress.set(1.0)
-                            strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: externalUrl, forceExternal: false, presentationData: strongSelf.context.sharedContext.currentPresentationData.with { $0 }, navigationController: strongSelf.getNavigationController(), dismissInput: {
-                                self?.view.endEditing(true)
-                            })
-                        }
+                        strongSelf.loadProgress.set(1.0)
+                        strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: externalUrl, forceExternal: false, presentationData: strongSelf.context.sharedContext.currentPresentationData.with { $0 }, navigationController: strongSelf.getNavigationController(), dismissInput: {
+                            self?.view.endEditing(true)
+                        })
                     default:
                         strongSelf.loadProgress.set(1.0)
                         strongSelf.context.sharedContext.openResolvedUrl(result, context: strongSelf.context, urlContext: .generic, navigationController: strongSelf.getNavigationController(), forceExternal: false, forceUpdate: false, openPeer: { peer, navigation in
@@ -1798,16 +1764,6 @@ final class InstantPageControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 }
             }
         }))
-    }
-    
-    private func openUrlIn(_ url: InstantPageUrlItem) {
-        let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
-        let actionSheet = OpenInOptionsScreen(context: self.context, item: .url(url: url.url), openUrl: { [weak self] url in
-            if let strongSelf = self, let navigationController = strongSelf.getNavigationController() {
-                strongSelf.context.sharedContext.openExternalUrl(context: strongSelf.context, urlContext: .generic, url: url, forceExternal: true, presentationData: presentationData, navigationController: navigationController, dismissInput: {})
-            }
-        })
-        self.pushController(actionSheet)
     }
     
     private func mediasFromItems(_ items: [InstantPageItem]) -> [InstantPageMedia] {

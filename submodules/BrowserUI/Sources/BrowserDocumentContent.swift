@@ -21,6 +21,7 @@ final class BrowserDocumentContent: UIView, BrowserContent, WKNavigationDelegate
     let file: FileMediaReference
     
     private let webView: WKWebView
+    private let linkTapTracker = BrowserLinkTapTracker()
         
     let uuid: UUID
     
@@ -88,6 +89,7 @@ final class BrowserDocumentContent: UIView, BrowserContent, WKNavigationDelegate
         self.webView.allowsBackForwardNavigationGestures = true
         self.webView.scrollView.delegate = self
         self.webView.scrollView.clipsToBounds = false
+        self.linkTapTracker.attach(to: self.webView)
         self.webView.navigationDelegate = self
         self.webView.uiDelegate = self
         if #available(iOS 15.0, *) {
@@ -363,6 +365,15 @@ final class BrowserDocumentContent: UIView, BrowserContent, WKNavigationDelegate
         self.updateScrollingOffset(isReset: true, transition: .spring(duration: 0.4))
     }
     
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if self.linkTapTracker.consumeLinkTap(for: navigationAction), let url = navigationAction.request.url, let scheme = url.scheme?.lowercased(), ["http", "https", "tonsite"].contains(scheme) {
+            decisionHandler(.cancel)
+            self.openAppUrl(url.absoluteString)
+        } else {
+            decisionHandler(.allow)
+        }
+    }
+
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         self.updateFontState(self.currentFontState, force: true)
     }

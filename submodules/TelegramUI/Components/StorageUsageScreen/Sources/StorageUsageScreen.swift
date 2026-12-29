@@ -2872,11 +2872,6 @@ final class StorageUsageScreenComponent: Component {
                     }
                     let _ = self
                     //strongSelf.openUrl(url: url, concealed: false, external: false)
-                }, openUrlIn: { [weak self] url in
-                    guard let self else {
-                        return
-                    }
-                    let _ = self
                 }, openPeerMention: { [weak self] mention in
                     guard let self else {
                         return

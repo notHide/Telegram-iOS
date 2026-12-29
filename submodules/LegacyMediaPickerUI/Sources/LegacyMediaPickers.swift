@@ -81,9 +81,6 @@ public func legacyAssetPicker(context: AccountContext, presentationData: Present
     
     return Signal { subscriber in
         let intent = fileMode ? TGMediaAssetsControllerSendFileIntent : TGMediaAssetsControllerSendMediaIntent
-        let defaultVideoPreset = defaultVideoPresetForContext(context)
-        UserDefaults.standard.set(defaultVideoPreset.rawValue as NSNumber, forKey: "TG_preferredVideoPreset_v0")
-        
         DeviceAccess.authorizeAccess(to: .mediaLibrary(.send), presentationData: presentationData, present: context.sharedContext.presentGlobalController, openSettings: context.sharedContext.applicationBindings.openSettings, { value in
             if !value {
                 subscriber.putError(Void())
@@ -273,7 +270,7 @@ public func legacyAssetPickerItemGenerator() -> ((Any?, NSAttributedString?, Str
             let url: String? = (dict["url"] as? String) ?? (dict["url"] as? URL)?.path
             
             if let url = url, let previewImage = dict["previewImage"] as? UIImage {
-                let dimensions = previewImage.pixelSize()
+                let dimensions = (dict["dimensions"] as? NSValue)?.cgSizeValue ?? previewImage.pixelSize()
                 let duration = (dict["duration"]! as AnyObject).doubleValue!
                 
                 var result: [AnyHashable: Any] = [:]
@@ -290,6 +287,7 @@ public func legacyAssetPickerItemGenerator() -> ((Any?, NSAttributedString?, Str
                         timer: (dict["timer"] as? NSNumber)?.intValue,
                         spoiler: (dict["spoiler"] as? NSNumber)?.boolValue,
                         price: price,
+                        forceHd: (dict["hd"] as? NSNumber)?.boolValue ?? true,
                         groupedId: (dict["groupedId"] as? NSNumber)?.int64Value,
                         uniqueId: uniqueId
                     )
@@ -445,7 +443,7 @@ public func legacyAssetPickerEnqueueMessages(
                                                 var finalDimensions: CGSize = dimensions
                                                 var finalDuration: Double = duration
  
-                                                let preset: TGMediaVideoConversionPreset = TGMediaVideoConversionPresetCompressedMedium
+                                                let preset = TGMediaVideoConverter.bestAvailablePreset(forDimensions: dimensions)
                                                 finalDimensions = TGMediaVideoConverter.dimensions(for: finalDimensions, adjustments: adjustments, preset: preset)
                                                 
                                                 var resourceAdjustments: VideoMediaResourceAdjustments?
@@ -625,7 +623,8 @@ public func legacyAssetPickerEnqueueMessages(
                                         var randomId: Int64 = 0
                                         arc4random_buf(&randomId, 8)
                                         let size = CGSize(width: CGFloat(asset.pixelWidth), height: CGFloat(asset.pixelHeight))
-                                        let scaledSize = size.aspectFittedOrSmaller(CGSize(width: 1280.0, height: 1280.0))
+                                        let maxSide: CGFloat = item.forceHd ? 2560.0 : 1280.0
+                                        let scaledSize = size.aspectFittedOrSmaller(CGSize(width: maxSide, height: maxSide))
                                         let resource = PhotoLibraryMediaResource(localIdentifier: asset.localIdentifier, uniqueId: Int64.random(in: Int64.min ... Int64.max), forceHd: item.forceHd)
                                     
                                         let media: EngineRawMedia
@@ -876,20 +875,17 @@ public func legacyAssetPickerEnqueueMessages(
                                 }
                             }
                         
-                            let defaultPreset = TGMediaVideoConversionPreset(rawValue: UInt32(UserDefaults.standard.integer(forKey: "TG_preferredVideoPreset_v0")))
-                            var preset: TGMediaVideoConversionPreset = TGMediaVideoConversionPresetCompressedMedium
-                            if let selectedPreset = adjustments?.preset {
-                                preset = selectedPreset
-                            } else if preset == TGMediaVideoConversionPresetCompressedDefault && defaultPreset != TGMediaVideoConversionPresetCompressedDefault {
-                                preset = defaultPreset
-                            }
+                            var preset = TGMediaVideoConverter.preset(from: adjustments)
                             if asAnimation {
                                 preset = TGMediaVideoConversionPresetAnimation
+                            } else {
+                                let best = TGMediaVideoConverter.bestAvailablePreset(forDimensions: adjustments?.originalSize ?? finalDimensions)
+                                if preset.rawValue <= TGMediaVideoConversionPresetCompressedVeryHigh.rawValue && preset.rawValue > best.rawValue {
+                                    preset = best
+                                }
+                                finalDimensions = TGMediaVideoConverter.dimensions(for: finalDimensions, adjustments: adjustments, preset: preset)
                             }
-                            if !asAnimation {
-                                finalDimensions = TGMediaVideoConverter.dimensions(for: finalDimensions, adjustments: adjustments, preset: TGMediaVideoConversionPresetCompressedMedium)
-                            }
-                            
+
                             var resourceAdjustments: VideoMediaResourceAdjustments?
                             if let adjustments = adjustments {
                                 if adjustments.trimApplied() {

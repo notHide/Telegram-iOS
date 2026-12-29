@@ -36,6 +36,9 @@ public enum PreparedShareItems {
     case done([PreparedShareItemContent])
 }
 
+private let sharePhotoMaxDimensions = CGSize(width: 2560.0, height: 2560.0)
+private let sharePhotoCompressionQuality: CGFloat = 0.6
+
 private func scalePhotoImage(_ image: UIImage, dimensions: CGSize) -> UIImage? {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1.0
@@ -70,8 +73,8 @@ private func preparedShareItem(postbox: Postbox, network: Network, to peerId: Pe
         )
     } else if let image = value["image"] as? UIImage {
         let nativeImageSize = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
-        let dimensions = nativeImageSize.fitted(CGSize(width: 1280.0, height: 1280.0))
-        if let scaledImage = scalePhotoImage(image, dimensions: dimensions), let imageData = scaledImage.jpegData(compressionQuality: 0.52) {
+        let dimensions = nativeImageSize.fitted(sharePhotoMaxDimensions)
+        if let scaledImage = scalePhotoImage(image, dimensions: dimensions), let imageData = scaledImage.jpegData(compressionQuality: sharePhotoCompressionQuality) {
             return .single(.preparing(true))
             |> then(
                 standaloneUploadedImage(postbox: postbox, network: network, peerId: peerId, text: "", source: .data(imageData), dimensions: PixelDimensions(width: Int32(dimensions.width), height: Int32(dimensions.height)))
@@ -146,7 +149,7 @@ private func preparedShareItem(postbox: Postbox, network: Network, to peerId: Pe
                 return getThumbnail(asset)
                 |> castError(PreparedShareItemError.self)
                 |> mapToSignal { thumbnail -> Signal<PreparedShareItem, PreparedShareItemError> in
-                    let preset = adjustments?.preset ?? TGMediaVideoConversionPresetCompressedMedium
+                    let preset = adjustments?.preset ?? TGMediaVideoConverter.bestAvailablePreset(forDimensions: asset.originalSize)
                     let finalDimensions = TGMediaVideoConverter.dimensions(for: asset.originalSize, adjustments: adjustments, preset: preset)
                     
                     var resourceAdjustments: VideoMediaResourceAdjustments?
@@ -261,8 +264,8 @@ private func preparedShareItem(postbox: Postbox, network: Network, to peerId: Pe
                     }
                 )
             } else {
-                let scaledImage = scalePhotoImage(image, dimensions: CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale).fitted(CGSize(width: 1280.0, height: 1280.0)))!
-                let imageData = scaledImage.jpegData(compressionQuality: 0.54)!
+                let scaledImage = scalePhotoImage(image, dimensions: CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale).fitted(sharePhotoMaxDimensions))!
+                let imageData = scaledImage.jpegData(compressionQuality: sharePhotoCompressionQuality)!
                 return .single(.preparing(true))
                 |> then(
                     standaloneUploadedImage(postbox: postbox, network: network, peerId: peerId, text: "", source: .data(imageData), dimensions: PixelDimensions(width: Int32(scaledImage.size.width), height: Int32(scaledImage.size.height)))

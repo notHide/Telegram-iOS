@@ -11,18 +11,8 @@ import MediaEditorScreen
 import MediaScrubberComponent
 import ChatMediaSend
 
-let chatMediaEditorPreferredVideoPresetKey = "TG_preferredVideoPreset_v0"
-
-public func chatMediaEditorVideoQualityPreset(storedLegacyPreset: Int?) -> MediaQualityPreset {
-    guard let storedLegacyPreset else {
-        return .compressedMedium
-    }
-    return MediaQualityPreset(legacyPresetRawValue: UInt32(clamping: storedLegacyPreset))
-}
-
-func chatMediaEditorPreferredVideoQualityPreset() -> MediaQualityPreset {
-    let storedValue = (UserDefaults.standard.object(forKey: chatMediaEditorPreferredVideoPresetKey) as? NSNumber)?.intValue
-    return chatMediaEditorVideoQualityPreset(storedLegacyPreset: storedValue)
+public func chatMediaEditorPreferredVideoQualityPreset() -> MediaQualityPreset {
+    return .compressedVeryHigh
 }
 
 public func chatMediaEditorCanResumePlayback(isSending: Bool, isInvalidated: Bool, isDismissing: Bool) -> Bool {

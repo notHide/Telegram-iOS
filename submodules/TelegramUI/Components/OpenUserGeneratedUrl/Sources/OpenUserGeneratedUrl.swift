@@ -11,7 +11,6 @@ import TelegramPresentationData
 import AlertComponent
 import AlertCheckComponent
 import AlertWebpagePreviewComponent
-import UrlHandling
 
 public func openUserGeneratedUrl(
     context: AccountContext,
@@ -109,13 +108,9 @@ public func openUserGeneratedUrl(
 
     if forceConcealed || loginPartUrl != nil {
         concealed = true
-    } else if let parsedUrl = parseInternalUrl(sharedContext: context.sharedContext, context: context, query: url) {
-        if case .proxy = parsedUrl {
-            concealed = true
-        }
     }
 
-    if concealed && !skipConcealedAlert {
+    if concealed && !skipConcealedAlert && !opensWithoutConfirmation(url) {
         // For a login part the prompt shows the host the link really opens. The external-URL opener asks about such
         // a link as well, so accepting it here tells the opener it has been confirmed.
         let displayUrl = loginPartUrl.map { urlRemovingLoginPart($0).absoluteString } ?? parsedString

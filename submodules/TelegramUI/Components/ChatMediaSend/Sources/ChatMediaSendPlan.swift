@@ -26,7 +26,7 @@ public struct ChatMediaSendItemOptions: Equatable {
     }
 
     public var allowsHd: Bool {
-        return !self.isAnimation && !self.hasAnimatedPainting && !self.livePhotoLoopOrBounce && !self.isLivePhoto
+        return !self.isAnimation && !self.hasAnimatedPainting && !self.livePhotoLoopOrBounce
     }
 }
 
@@ -36,7 +36,7 @@ public struct ChatMediaSendGlobalOptions: Equatable {
     public var forceHd: Bool
     public var saveEditedPhotosToCameraRoll: Bool
 
-    public init(grouping: Bool, forcedCaption: NSAttributedString? = nil, forceHd: Bool = false, saveEditedPhotosToCameraRoll: Bool = false) {
+    public init(grouping: Bool, forcedCaption: NSAttributedString? = nil, forceHd: Bool = true, saveEditedPhotosToCameraRoll: Bool = false) {
         self.grouping = grouping
         self.forcedCaption = forcedCaption
         self.forceHd = forceHd
@@ -114,14 +114,4 @@ public func chatMediaSendPlan(items: [ChatMediaSendItemOptions], global: ChatMed
         }
     }
     return result
-}
-
-public let chatMediaSendHighQualityPhotoDefaultsKey = "TG_photoHighQuality_v0"
-
-public func chatMediaSendInitialHighQualityPhoto(defaults: UserDefaults = .standard) -> Bool {
-    return defaults.bool(forKey: chatMediaSendHighQualityPhotoDefaultsKey)
-}
-
-public func chatMediaSendPersistHighQualityPhoto(_ value: Bool, defaults: UserDefaults = .standard) {
-    defaults.set(value, forKey: chatMediaSendHighQualityPhotoDefaultsKey)
 }

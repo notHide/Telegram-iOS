@@ -90,31 +90,11 @@ final class ChatMediaEditorVideoQualityTests: XCTestCase {
         XCTAssertEqual([MediaQualityPreset.compressedVeryLow, .compressedLow, .compressedMedium, .compressedHigh, .compressedVeryHigh].map(chatMediaEditorVideoQualityTitle), ["240p", "360p", "480p", "720p", "1080p"])
     }
 
-    func testPresetPersisted() {
-        let suiteName = "ChatMediaEditorVideoQualityTests.\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suiteName) else {
-            XCTFail()
-            return
-        }
-        defer {
-            defaults.removePersistentDomain(forName: suiteName)
-        }
-        XCTAssertEqual(chatMediaEditorVideoQualityPreset(storedLegacyPreset: (defaults.object(forKey: "TG_preferredVideoPreset_v0") as? NSNumber)?.intValue), .compressedMedium)
-
-        guard let updated = chatMediaEditorCommitVideoQuality(values: self.values(), preset: .compressedHigh, fallback: .compressedMedium, defaults: defaults) else {
-            XCTFail()
-            return
-        }
-        XCTAssertEqual(updated.qualityPreset, .compressedHigh)
-        XCTAssertEqual((defaults.object(forKey: "TG_preferredVideoPreset_v0") as? NSNumber)?.intValue, 4)
-        XCTAssertEqual(chatMediaEditorVideoQualityPreset(storedLegacyPreset: (defaults.object(forKey: "TG_preferredVideoPreset_v0") as? NSNumber)?.intValue), .compressedHigh)
-
-        guard let lowered = chatMediaEditorCommitVideoQuality(values: updated, preset: .compressedVeryLow, fallback: .compressedMedium, defaults: defaults) else {
-            XCTFail()
-            return
-        }
-        XCTAssertEqual(lowered.qualityPreset, .compressedVeryLow)
-        XCTAssertEqual(defaults.integer(forKey: "TG_preferredVideoPreset_v0"), 1)
+    func testLoweredPresetOnlyAppliesToCurrentVideo() throws {
+        let preferred = chatMediaEditorPreferredVideoQualityPreset()
+        let updated = try XCTUnwrap(chatMediaEditorCommitVideoQuality(values: self.values(qualityPreset: preferred), preset: .compressedVeryLow, fallback: preferred))
+        XCTAssertEqual(chatMediaEditorVideoQualityPickerInitialPreset(values: updated, fallback: preferred), .compressedVeryLow)
+        XCTAssertEqual(chatMediaEditorPreferredVideoQualityPreset(), .compressedVeryHigh)
     }
 
     func testMuteHiddenForAnimationItems() {
@@ -145,7 +125,7 @@ final class ChatMediaEditorVideoQualityTests: XCTestCase {
         XCTAssertEqual(chatMediaEditorLegacyVideoPreset(.compressedMedium), 3)
         XCTAssertEqual(chatMediaEditorLegacyVideoPreset(.compressedHigh), 4)
         XCTAssertEqual(chatMediaEditorLegacyVideoPreset(.compressedVeryHigh), 5)
-        XCTAssertEqual([1, 2, 3, 4, 5].map { chatMediaEditorVideoQualityPreset(storedLegacyPreset: $0) }, [.compressedVeryLow, .compressedLow, .compressedMedium, .compressedHigh, .compressedVeryHigh])
+        XCTAssertEqual([1, 2, 3, 4, 5].map { MediaQualityPreset(legacyPresetRawValue: UInt32($0)) }, [.compressedVeryLow, .compressedLow, .compressedMedium, .compressedHigh, .compressedVeryHigh])
 
         XCTAssertEqual(chatMediaEditorToolbarVideoPreset(values: self.values(qualityPreset: .compressedVeryLow), fallback: .compressedMedium), 1)
         XCTAssertEqual(chatMediaEditorToolbarVideoPreset(values: self.values(qualityPreset: .compressedLow), fallback: .compressedMedium), 2)
@@ -190,33 +170,22 @@ final class ChatMediaEditorVideoQualityTests: XCTestCase {
     }
 
     func testUnchangedDoneOnClampedVideoIsNoOp() {
-        let suiteName = "ChatMediaEditorVideoQualityTests.\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suiteName) else {
-            XCTFail()
-            return
-        }
-        defer {
-            defaults.removePersistentDomain(forName: suiteName)
-        }
-        defaults.set(NSNumber(value: 5), forKey: "TG_preferredVideoPreset_v0")
-        let preferred = chatMediaEditorVideoQualityPreset(storedLegacyPreset: 5)
+        let preferred = chatMediaEditorPreferredVideoQualityPreset()
         let dimensions = CGSize(width: 1280.0, height: 720.0)
         let baseline = chatMediaEditorInitialVideoQualityPreset(preferred: preferred, dimensions: dimensions)
         let fresh = self.values(width: 1280, height: 720, qualityPreset: baseline)
 
         let opened = chatMediaEditorVideoQualityPickerInitialPreset(values: fresh, fallback: preferred)
         XCTAssertEqual(opened, baseline)
-        XCTAssertNil(chatMediaEditorCommitVideoQuality(values: fresh, preset: opened, fallback: preferred, defaults: defaults))
-        XCTAssertEqual(defaults.integer(forKey: "TG_preferredVideoPreset_v0"), 5)
+        XCTAssertNil(chatMediaEditorCommitVideoQuality(values: fresh, preset: opened, fallback: preferred))
         XCTAssertFalse(chatMediaEditorValuesAreEdited(fresh, baselineQualityPreset: baseline))
         XCTAssertFalse(chatMediaEditorCommitShouldAutoSelect(before: fresh, after: fresh, baselineQualityPreset: baseline))
 
-        guard let lowered = chatMediaEditorCommitVideoQuality(values: fresh, preset: .compressedMedium, fallback: preferred, defaults: defaults) else {
+        guard let lowered = chatMediaEditorCommitVideoQuality(values: fresh, preset: .compressedMedium, fallback: preferred) else {
             XCTFail()
             return
         }
         XCTAssertEqual(lowered.qualityPreset, .compressedMedium)
-        XCTAssertEqual(defaults.integer(forKey: "TG_preferredVideoPreset_v0"), 3)
         XCTAssertTrue(chatMediaEditorValuesAreEdited(lowered, baselineQualityPreset: baseline))
     }
 

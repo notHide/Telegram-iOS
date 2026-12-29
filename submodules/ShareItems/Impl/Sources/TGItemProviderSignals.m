@@ -174,7 +174,7 @@ __unused static CGSize TGFitSize(CGSize size, CGSize maxSize) {
     {
         bool preferAsFile = false;
         
-        CGSize maxSize = CGSizeMake(1280.0, 1280.0);
+        CGSize maxSize = CGSizeMake(2560.0, 2560.0);
         NSDictionary *imageOptions = @{
             NSItemProviderPreferredImageSizeKey: [NSValue valueWithCGSize:maxSize]
         };
@@ -235,7 +235,7 @@ __unused static CGSize TGFitSize(CGSize size, CGSize maxSize) {
                             NSString *tempPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSString alloc] initWithFormat:@"img%d", (int)arc4random()]];
                             CFURLRef tempUrl = (__bridge CFURLRef)[NSURL fileURLWithPath:tempPath];
                             CGImageDestinationRef destination = CGImageDestinationCreateWithURL(tempUrl, (__bridge CFStringRef)UTTypeJPEG.identifier, 1, NULL);
-                            NSDictionary *properties = @{ (__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @(0.52)};
+                            NSDictionary *properties = @{ (__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @(0.6)};
 
                             CGImageDestinationSetProperties(destination, (__bridge CFDictionaryRef)properties);
                             CGImageDestinationAddImage(destination, image, nil);

@@ -196,7 +196,6 @@ submodules/TelegramUI/Sources/AccountContext.swift
 submodules/TelegramUI/Sources/AppDelegate.swift
 submodules/TelegramUI/Sources/ApplicationContext.swift
 submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
-submodules/TelegramUI/Sources/Chat/ChatControllerOpenLinkContextMenu.swift
 submodules/TelegramUI/Sources/Chat/ChatControllerPaste.swift
 submodules/TelegramUI/Sources/Chat/ChatControllerQuickShare.swift
 submodules/TelegramUI/Sources/Chat/ChatMessageActionOptions.swift

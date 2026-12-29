@@ -10,7 +10,6 @@ import TelegramPresentationData
 import AccountContext
 import GalleryUI
 import TelegramUniversalVideoContent
-import OpenInExternalAppUI
 import UrlWhitelist
 import ContextUI
 
@@ -303,9 +302,7 @@ public class InstantPageGalleryController: ViewController, StandalonePresentable
                     presentationData = presentationData.withUpdated(theme: defaultDarkColorPresentationTheme)
                 }
                 
-                let canOpenIn = availableOpenInOptions(context: context, item: .url(url: url.url)).count > 1
-                let openText = canOpenIn ? strongSelf.presentationData.strings.Conversation_FileOpenIn : strongSelf.presentationData.strings.Conversation_LinkDialogOpen
-                let items = instantPageLinkContextMenuItems(presentationData: presentationData, url: url.url, openText: openText, open: {
+                let items = instantPageLinkContextMenuItems(presentationData: presentationData, url: url.url, openText: strongSelf.presentationData.strings.Conversation_LinkDialogOpen, open: {
                     openLinkImpl?(url)
                 })
                 // The long-pressed link is in the caption, the current item's footer content.

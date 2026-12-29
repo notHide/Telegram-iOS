@@ -448,8 +448,7 @@ func openResolvedUrlImpl(
                 present(controller, nil)
         case let .instantView(webPage, anchor):
             let sourceLocation = InstantPageSourceLocation(userLocation: .other, peerType: .channel)
-            let browserController = context.sharedContext.makeInstantPageController(context: context, webPage: webPage, anchor: anchor, sourceLocation: sourceLocation)
-            navigationController?.pushViewController(browserController)
+            context.sharedContext.openInstantPage(context: context, webPage: webPage, anchor: anchor, sourceLocation: sourceLocation, navigationController: navigationController)
         case let .join(link):
             dismissInput()
         

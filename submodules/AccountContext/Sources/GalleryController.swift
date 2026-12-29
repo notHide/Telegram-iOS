@@ -25,7 +25,6 @@ public enum GalleryControllerItemSource {
 
 public final class GalleryControllerActionInteraction {
     public let openUrl: (String, Bool, Bool) -> Void
-    public let openUrlIn: (String) -> Void
     public let openPeerMention: (String) -> Void
     public let openPeer: (EnginePeer) -> Void
     public let openHashtag: (String?, String) -> Void
@@ -39,7 +38,6 @@ public final class GalleryControllerActionInteraction {
 
     public init(
         openUrl: @escaping (String, Bool, Bool) -> Void,
-        openUrlIn: @escaping (String) -> Void,
         openPeerMention: @escaping (String) -> Void,
         openPeer: @escaping (EnginePeer) -> Void,
         openHashtag: @escaping (String?, String) -> Void,
@@ -52,7 +50,6 @@ public final class GalleryControllerActionInteraction {
         sendSticker: ((FileMediaReference) -> Void)?
     ) {
         self.openUrl = openUrl
-        self.openUrlIn = openUrlIn
         self.openPeerMention = openPeerMention
         self.openPeer = openPeer
         self.openHashtag = openHashtag

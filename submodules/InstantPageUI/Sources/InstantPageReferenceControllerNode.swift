@@ -6,7 +6,6 @@ import TelegramCore
 import SafariServices
 import TelegramPresentationData
 import AccountContext
-import OpenInExternalAppUI
 import TelegramUIPreferences
 import UrlWhitelist
 import ContextUI
@@ -33,13 +32,12 @@ class InstantPageReferenceControllerNode: ViewControllerTracingNode, ASScrollVie
     private var containerLayout: (ContainerViewLayout, CGFloat)?
     
     private var openUrl: (InstantPageUrlItem) -> Void
-    private var openUrlIn: (InstantPageUrlItem) -> Void
     private var present: (ViewController, Any?) -> Void
     
     var dismiss: (() -> Void)?
     var close: (() -> Void)?
     
-    init(context: AccountContext, sourceLocation: InstantPageSourceLocation, theme: InstantPageTheme, webPage: TelegramMediaWebpage, instantPage: InstantPage?, anchorText: NSAttributedString, openUrl: @escaping (InstantPageUrlItem) -> Void, openUrlIn: @escaping (InstantPageUrlItem) -> Void, present: @escaping (ViewController, Any?) -> Void) {
+    init(context: AccountContext, sourceLocation: InstantPageSourceLocation, theme: InstantPageTheme, webPage: TelegramMediaWebpage, instantPage: InstantPage?, anchorText: NSAttributedString, openUrl: @escaping (InstantPageUrlItem) -> Void, present: @escaping (ViewController, Any?) -> Void) {
         self.context = context
         self.sourceLocation = sourceLocation
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -47,7 +45,6 @@ class InstantPageReferenceControllerNode: ViewControllerTracingNode, ASScrollVie
         self.webPage = (webPage, instantPage)
         self.anchorText = anchorText
         self.openUrl = openUrl
-        self.openUrlIn = openUrlIn
         self.present = present
         
         self.wrappingScrollNode = ASScrollNode()
@@ -348,17 +345,11 @@ class InstantPageReferenceControllerNode: ViewControllerTracingNode, ASScrollVie
                             }
                         case .longTap:
                             if let url = self.urlForTapLocation(location) {
-                                let canOpenIn = availableOpenInOptions(context: self.context, item: .url(url: url.url)).count > 1
-                                let openText = canOpenIn ? self.presentationData.strings.Conversation_FileOpenIn : self.presentationData.strings.Conversation_LinkDialogOpen
                                 let presentationData = instantPageLinkContextMenuPresentationData(context: self.context, theme: self.theme)
-                                let items = instantPageLinkContextMenuItems(presentationData: presentationData, url: url.url, openText: openText, open: { [weak self] in
+                                let items = instantPageLinkContextMenuItems(presentationData: presentationData, url: url.url, openText: self.presentationData.strings.Conversation_LinkDialogOpen, open: { [weak self] in
                                     if let strongSelf = self {
                                         strongSelf.close?()
-                                        if canOpenIn {
-                                            strongSelf.openUrlIn(url)
-                                        } else {
-                                            strongSelf.openUrl(url)
-                                        }
+                                        strongSelf.openUrl(url)
                                     }
                                 })
                                 let contextController = makeContextController(presentationData: presentationData, source: .location(InstantPageLinkContextLocationContentSource(location: contentNode.view.convert(location, to: nil))), items: .single(ContextController.Items(content: .list(items))), gesture: nil)
